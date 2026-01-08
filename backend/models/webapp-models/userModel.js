@@ -71,6 +71,24 @@ const userwebappSchema = new mongoose.Schema(
     resetPasswordExpire: {
       type: Date,
     },
+
+    // ✅ ADD SCHOOL FIELDS HERE (Add these 4 fields)
+    schoolId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SchoolAdmin",
+      index: true
+    },
+    schoolName: {
+      type: String,
+      trim: true
+    },
+    credentialsSent: {
+      type: Boolean,
+      default: false
+    },
+    credentialsSentAt: {
+      type: Date
+    },
     subscription: {
       planId: {
         type: mongoose.Schema.Types.ObjectId,

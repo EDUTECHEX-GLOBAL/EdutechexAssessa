@@ -50,6 +50,23 @@ const teacherSchema = new mongoose.Schema(
     resetPasswordExpire: {
       type: Date,
     },
+     schoolId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SchoolAdmin",
+      index: true
+    },
+    schoolName: {
+      type: String,
+      trim: true
+    },
+    credentialsSent: {
+      type: Boolean,
+      default: false
+    },
+    credentialsSentAt: {
+      type: Date
+    }
+
   },
   {
     timestamps: true,

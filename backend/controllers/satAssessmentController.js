@@ -6,6 +6,7 @@ const SatFeedback = require("../models/webapp-models/satFeedbackModel");
 const { generateScoreReportPDF } = require("../utils/scoreReport");
 const sendEmail = require("../utils/mailer");
 const Userwebapp = require("../models/webapp-models/userModel");
+const Teacher = require("../models/webapp-models/teacherModel");
 
 
 
@@ -20,6 +21,10 @@ exports.uploadSATAssessment = async (req, res) => {
     }
 
     console.log("📥 Uploading SAT file for:", satTitle);
+
+    // 🆕 GET TEACHER'S SCHOOL ID
+    const teacher = await Teacher.findById(teacherId).select("schoolId");
+    const schoolId = teacher.schoolId;
 
     // Determine file type
     const fileType = req.file.mimetype === 'text/markdown' || req.file.originalname.endsWith('.md') ? 'markdown' : 'pdf';
@@ -67,13 +72,15 @@ exports.uploadSATAssessment = async (req, res) => {
         try {
           const assessment = new SatAssessment({
             teacherId,
+            // 🆕 ADD SCHOOL ID TO SAT ASSESSMENT
+            schoolId: schoolId,
             satTitle,
             sectionType,
             difficulty,
             questions,
             fileUrl: key,
             isApproved: false,
-            fileType // ✅ Add file type tracking
+            fileType
           });
 
           await assessment.save();
@@ -275,6 +282,10 @@ exports.submitSatAssessment = async (req, res) => {
     const { answers, timeTaken, mode = "test" } = req.body;
     const studentId = req.user._id;
 
+     // ✅ GET STUDENT'S SCHOOL ID
+    const student = await Userwebapp.findById(studentId).select("schoolId");
+    const schoolId = student.schoolId;
+
     // Validate input
     if (!Array.isArray(answers) || typeof timeTaken !== 'number' || timeTaken < 0) {
       return res.status(400).json({ 
@@ -359,6 +370,7 @@ exports.submitSatAssessment = async (req, res) => {
     const submission = new SatSubmission({
   studentId,
   assessmentId: assessment._id,
+  schoolId: schoolId,
   responses,
   score,
   totalMarks,
@@ -380,7 +392,7 @@ await user.syncTotalAttempts();
 // ✅ Generate PDF + Send Email
 
 try {
-  const student = await User.findById(studentId).select("name email");
+  const student = await Userwebapp.findById(studentId).select("name email");
   if (student && student.email) {
     const pdfBuffer = await generateScoreReportPDF(
       submission,

@@ -19,6 +19,12 @@ const ProtectedRoute = ({ children, role }) => {
     if (!isAuthenticated) return <Navigate to="/student-login" replace />;
   }
 
+  // ✅ ADD SCHOOL ADMIN ROLE CHECK
+  if (role === "schoolAdmin") {
+    isAuthenticated = !!localStorage.getItem("schoolAdminInfo");
+    if (!isAuthenticated) return <Navigate to="/school-admin-login" replace />;
+  }
+
   return children;
 };
 

@@ -7,6 +7,7 @@ const { parsePDFToQuestions } = require('../utils/pdfParser');
 const Feedback = require("../models/webapp-models/FeedbackModel");
 const { generateScoreReportPDF } = require("../utils/scoreReport");
 const sendEmail = require("../utils/mailer");
+const Teacher = require("../models/webapp-models/teacherModel");
 
 
 // @desc    Upload assessment and parse questions
@@ -26,6 +27,10 @@ const uploadAssessment = asyncHandler(async (req, res) => {
     throw new Error("Only teachers can upload assessments");
   }
 
+  // 🆕 GET TEACHER'S SCHOOL ID
+  const teacher = await Teacher.findById(req.user._id).select("schoolId");
+  const schoolId = teacher.schoolId;
+
   // Determine file type
   const fileType = file.mimetype === 'text/markdown' || file.originalname.endsWith('.md') ? 'markdown' : 'pdf';
 
@@ -39,13 +44,15 @@ const uploadAssessment = asyncHandler(async (req, res) => {
     throw new Error(`No questions extracted from ${fileType.toUpperCase()} file.`);
   }
 
-  // Create 4 difficulty versions (existing logic)
+  // Create 4 difficulty versions
   const difficulties = ["easy", "medium", "hard", "very hard"];
   const createdAssessments = [];
 
   for (const difficulty of difficulties) {
     const assessment = await AssessmentUpload.create({
       teacherId: req.user._id,
+      // 🆕 ADD SCHOOL ID TO ASSESSMENT
+      schoolId: schoolId,
       assessmentName,
       subject,
       gradeLevel,
@@ -54,7 +61,7 @@ const uploadAssessment = asyncHandler(async (req, res) => {
       timeLimit: timeLimit || 30,
       difficulty,
       isApproved: false,
-      fileType // ✅ Add file type for tracking
+      fileType
     });
     createdAssessments.push(assessment);
   }
@@ -288,7 +295,7 @@ const getAssessmentForAttempt = asyncHandler(async (req, res) => {
 // @route   POST /api/assessments/:id/submit
 // @access  Private (Student)
 const submitAssessment = asyncHandler(async (req, res) => {
-  const { answers, timeTaken,  mode = "test" } = req.body;
+  const { answers, timeTaken, mode = "test" } = req.body;
   const assessmentId = req.params.id;
   const studentId = req.user._id;
 
@@ -297,6 +304,10 @@ const submitAssessment = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Assessment not found');
   }
+
+  // ✅ GET STUDENT'S SCHOOL ID
+  const student = await Userwebapp.findById(studentId).select("schoolId");
+  const schoolId = student.schoolId;
 
   const existingSubmission = await AssessmentSubmission.findOne({ assessmentId, studentId });
   if (existingSubmission) {
@@ -310,8 +321,6 @@ const submitAssessment = asyncHandler(async (req, res) => {
   }
 
   let score = 0;
-
-  // 💡 New rich responses array
   const responses = assessment.questions.map((question, index) => {
     const studentAnswer = parseInt(answers[index]);
     const correctAnswer = parseInt(question.correctAnswer);
@@ -327,7 +336,7 @@ const submitAssessment = asyncHandler(async (req, res) => {
       studentAnswer,
       isCorrect,
       marks,
-      topic: question.topic || "", // optional
+      topic: question.topic || "",
     };
   });
 
@@ -335,20 +344,21 @@ const submitAssessment = asyncHandler(async (req, res) => {
   const percentage = totalMarks > 0 ? (score / totalMarks) * 100 : 0;
 
   const submission = await AssessmentSubmission.create({
-  assessmentId,
-  studentId,
-  responses,
-  score,
-  totalMarks,
-  percentage: parseFloat(percentage.toFixed(2)),
-  timeTaken,
-  proctoringData: {
-    mode: mode, // Add this line - get mode from req.body
-    violationCount: 0,
-    sessionDuration: timeTaken
-  }
-});
-
+    assessmentId,
+    studentId,
+    // ✅ ADD SCHOOL ID TO SUBMISSION
+    schoolId: schoolId,
+    responses,
+    score,
+    totalMarks,
+    percentage: parseFloat(percentage.toFixed(2)),
+    timeTaken,
+    proctoringData: {
+      mode: mode,
+      violationCount: 0,
+      sessionDuration: timeTaken
+    }
+  });
 // ADD THIS AFTER submission creation:
 const user = await Userwebapp.findById(studentId);
 await user.syncTotalAttempts();
@@ -356,7 +366,7 @@ await user.syncTotalAttempts();
   
   // ✅ Generate PDF + Send Email
   try {
-  const student = await User.findById(studentId).select("name email");
+  const student = await Userwebapp.findById(studentId).select("name email");
   if (student && student.email) {
     const pdfBuffer = await generateScoreReportPDF(
       submission,

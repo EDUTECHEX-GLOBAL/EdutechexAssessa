@@ -32,6 +32,11 @@ const satAssessmentSchema = new mongoose.Schema({
     ref: "Teacher",
     required: true,
   },
+  schoolId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "SchoolAdmin",
+    index: true
+  },
   satTitle: { type: String, required: true },
   sectionType: {
     type: String,

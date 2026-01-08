@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { FaUserCheck, FaUserTimes, FaEnvelope, FaClock } from "react-icons/fa";
+import { FaUserCheck, FaUserTimes, FaEnvelope, FaClock, FaSchool } from "react-icons/fa";
 import { toast } from "react-toastify";
 
 function ApprovalRequests() {
@@ -19,7 +19,11 @@ function ApprovalRequests() {
   useEffect(() => {
     const fetchRequests = async () => {
       try {
-        const response = await fetch(`/api/admin/approvals?status=${filter}`);
+        const response = await fetch(`/api/admin/approvals?status=${filter}`, {
+          headers: {
+            "Authorization": `Bearer ${localStorage.getItem("token")}`,
+          },
+        });
         const data = await response.json();
         if (response.ok) {
           setRequests(data);
@@ -43,6 +47,7 @@ function ApprovalRequests() {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
+          "Authorization": `Bearer ${localStorage.getItem("token")}`,
         },
         body: JSON.stringify({ role }),
       });
@@ -73,6 +78,7 @@ function ApprovalRequests() {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
+            "Authorization": `Bearer ${localStorage.getItem("token")}`,
           },
           body: JSON.stringify({
             reason: rejectionReason,
@@ -96,6 +102,39 @@ function ApprovalRequests() {
       console.error("Error rejecting request:", error);
       toast.error("Failed to reject request");
     }
+  };
+
+  const getRoleIcon = (role) => {
+    switch (role) {
+      case "schoolAdmin":
+        return <FaSchool className="text-purple-600" />;
+      case "teacher":
+        return <FaUserCheck className="text-blue-600" />;
+      case "student":
+        return <FaUserCheck className="text-green-600" />;
+      default:
+        return <FaUserCheck />;
+    }
+  };
+
+  const getRoleBadgeColor = (role) => {
+    switch (role) {
+      case "schoolAdmin":
+        return "bg-purple-100 text-purple-800 border-purple-200";
+      case "teacher":
+        return "bg-blue-100 text-blue-800 border-blue-200";
+      case "student":
+        return "bg-green-100 text-green-800 border-green-200";
+      default:
+        return "bg-gray-100 text-gray-800";
+    }
+  };
+
+  const getDisplayName = (request) => {
+    if (request.role === "schoolAdmin") {
+      return request.schoolName || request.email;
+    }
+    return request.name || request.email;
   };
 
   const filteredRequests =
@@ -173,11 +212,21 @@ function ApprovalRequests() {
                         "bg-red-100 text-red-600" : 
                         "bg-blue-100 text-blue-600"}
                     `}>
-                      <FaEnvelope />
+                      {getRoleIcon(request.role)}
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-semibold text-gray-900">{request.name}</h3>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-semibold text-gray-900">
+                          {getDisplayName(request)}
+                        </h3>
+                        <span className={`
+                          px-2.5 py-0.5 rounded-full text-xs font-medium border
+                          ${getRoleBadgeColor(request.role)}
+                        `}>
+                          {request.role === "schoolAdmin" ? "School Admin" : 
+                           request.role === "teacher" ? "Teacher" : 
+                           request.role === "student" ? "Student" : request.role}
+                        </span>
                         <span className={`
                           px-2.5 py-0.5 rounded-full text-xs font-medium
                           ${request.status === "approved" ? 
@@ -190,13 +239,20 @@ function ApprovalRequests() {
                         </span>
                       </div>
                       <p className="text-sm text-gray-600">{request.email}</p>
+                      {request.role === "schoolAdmin" && request.city && (
+                        <p className="text-sm text-gray-500 mt-1">
+                          <span className="font-medium">City:</span> {request.city}
+                        </p>
+                      )}
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 ml-16">
                     <div className="bg-white p-3 rounded-lg shadow-xs">
                       <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Role</p>
-                      <p className="text-sm font-medium capitalize mt-1">{request.role}</p>
+                      <p className="text-sm font-medium capitalize mt-1">
+                        {request.role === "schoolAdmin" ? "School Admin" : request.role}
+                      </p>
                     </div>
                     <div className="bg-white p-3 rounded-lg shadow-xs">
                       <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Requested On</p>
@@ -263,7 +319,8 @@ function ApprovalRequests() {
           <div className="bg-white rounded-lg p-6 max-w-md w-full">
             <h3 className="text-lg font-bold mb-4">Reject Request</h3>
             <p className="mb-2">
-              Rejecting request for {currentRequest?.name} ({currentRequest?.email})
+              Rejecting request for {currentRequest?.role === "schoolAdmin" ? 
+                currentRequest?.schoolName : currentRequest?.name} ({currentRequest?.email})
             </p>
             <textarea
               value={rejectionReason}

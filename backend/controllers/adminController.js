@@ -2,7 +2,8 @@ const asyncHandler = require("express-async-handler");
 const Admin = require("../models/webapp-models/adminModel");
 const User = require("../models/webapp-models/userModel");
 const Teacher = require("../models/webapp-models/teacherModel");
-const { createAdminNotification } = require("./adminNotificationController"); // Add this import
+const SchoolAdmin = require("../models/webapp-models/schoolAdminModel"); // ADD THIS IMPORT
+const { createAdminNotification } = require("./adminNotificationController");
 const generateToken = require("../utils/generateToken");
 const sendEmail = require("../utils/mailer");
 
@@ -22,7 +23,7 @@ const authAdmin = asyncHandler(async (req, res) => {
   });
 });
 
-// Get approval requests (students + teachers)
+// Get approval requests (students + teachers + schoolAdmins)
 const getApprovalRequests = asyncHandler(async (req, res) => {
   const status = req.query.status;
   let filter = {};
@@ -32,10 +33,12 @@ const getApprovalRequests = asyncHandler(async (req, res) => {
 
   const students = await User.find(filter).lean();
   const teachers = await Teacher.find(filter).lean();
+  const schoolAdmins = await SchoolAdmin.find(filter).lean(); // ADD THIS
 
   const merged = [
     ...students.map((user) => ({ ...user, role: "student" })),
     ...teachers.map((teacher) => ({ ...teacher, role: "teacher" })),
+    ...schoolAdmins.map((admin) => ({ ...admin, role: "schoolAdmin" })), // ADD THIS
   ];
 
   // Sort by creation date (newest first)
@@ -44,13 +47,15 @@ const getApprovalRequests = asyncHandler(async (req, res) => {
   res.json(merged);
 });
 
-// Approve user or teacher
+// Approve user, teacher, or schoolAdmin
 const approveRequest = asyncHandler(async (req, res) => {
   const { role } = req.body;
 
   let account;
   if (role === "teacher") {
     account = await Teacher.findById(req.params.id);
+  } else if (role === "schoolAdmin") {
+    account = await SchoolAdmin.findById(req.params.id);
   } else {
     account = await User.findById(req.params.id);
   }
@@ -65,7 +70,7 @@ const approveRequest = asyncHandler(async (req, res) => {
   await createAdminNotification(req.user._id, {
     type: "approval_approved",
     title: `${role.charAt(0).toUpperCase() + role.slice(1)} Approved`,
-    message: `${account.name} (${account.email}) has been approved`,
+    message: `${account.name || account.schoolName} (${account.email}) has been approved`,
     data: {
       userId: account._id,
       role: role,
@@ -73,18 +78,20 @@ const approveRequest = asyncHandler(async (req, res) => {
     priority: "medium",
   });
 
-  await sendEmail.sendApprovalEmail(account.email, account.name, role);
+  await sendEmail.sendApprovalEmail(account.email, account.name || account.schoolName, role);
 
   res.json({ message: `${role} approved successfully` });
 });
 
-// Reject user or teacher
+// Reject user, teacher, or schoolAdmin
 const rejectRequest = asyncHandler(async (req, res) => {
   const { reason, role } = req.body;
 
   let account;
   if (role === "teacher") {
     account = await Teacher.findById(req.params.id);
+  } else if (role === "schoolAdmin") {
+    account = await SchoolAdmin.findById(req.params.id);
   } else {
     account = await User.findById(req.params.id);
   }
@@ -100,7 +107,7 @@ const rejectRequest = asyncHandler(async (req, res) => {
   await createAdminNotification(req.admin._id, {
     type: "approval_rejected",
     title: `${role.charAt(0).toUpperCase() + role.slice(1)} Rejected`,
-    message: `${account.name} (${account.email}) has been rejected. Reason: ${reason}`,
+    message: `${account.name || account.schoolName} (${account.email}) has been rejected. Reason: ${reason}`,
     data: {
       userId: account._id,
       role: role,
@@ -108,24 +115,26 @@ const rejectRequest = asyncHandler(async (req, res) => {
     priority: "medium",
   });
 
-  await sendEmail.sendRejectionEmail(account.email, account.name, reason);
+  await sendEmail.sendRejectionEmail(account.email, account.name || account.schoolName, reason);
 
   res.json({ message: `${role} rejected successfully` });
 });
 
-// Get pending approval counts only
+// Get pending approval counts for all roles
 const getApprovalCounts = asyncHandler(async (req, res) => {
   const studentCount = await User.countDocuments({ status: 'pending' });
   const teacherCount = await Teacher.countDocuments({ status: 'pending' });
+  const schoolAdminCount = await SchoolAdmin.countDocuments({ status: 'pending' }); // ADD THIS
 
   res.json({
-    total: studentCount + teacherCount,
+    total: studentCount + teacherCount + schoolAdminCount,
     students: studentCount,
     teachers: teacherCount,
+    schoolAdmins: schoolAdminCount, // ADD THIS
   });
 });
 
-// Get overall dashboard stats (teachers + users)
+// Get overall dashboard stats (teachers + users + schoolAdmins)
 const getDashboardStats = asyncHandler(async (req, res) => {
   try {
     // Teachers
@@ -140,6 +149,11 @@ const getDashboardStats = asyncHandler(async (req, res) => {
     const approvedUsers = await User.countDocuments({ status: "approved" });
     const pendingUsers = await User.countDocuments({ status: "pending" });
 
+    // School Admins
+    const totalSchoolAdmins = await SchoolAdmin.countDocuments(); // ADD THIS
+    const approvedSchoolAdmins = await SchoolAdmin.countDocuments({ status: "approved" }); // ADD THIS
+    const pendingSchoolAdmins = await SchoolAdmin.countDocuments({ status: "pending" }); // ADD THIS
+
     res.json({
       teachers: {
         total: totalTeachers,
@@ -150,6 +164,11 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         total: totalUsers,
         active: approvedUsers,
         pending: pendingUsers,
+      },
+      schoolAdmins: { // ADD THIS SECTION
+        total: totalSchoolAdmins,
+        active: approvedSchoolAdmins,
+        pending: pendingSchoolAdmins,
       }
     });
   } catch (error) {
@@ -170,13 +189,22 @@ const getAllStudents = asyncHandler(async (req, res) => {
   res.json(students);
 });
 
-// Delete teacher or student
+// Get all school admins
+const getAllSchoolAdmins = asyncHandler(async (req, res) => {
+  const schoolAdmins = await SchoolAdmin.find().lean();
+  res.json(schoolAdmins);
+});
+
+// Delete teacher, student, or schoolAdmin
 const deleteAccount = asyncHandler(async (req, res) => {
   const { role } = req.body;
 
   if (role === "teacher") {
     await Teacher.findByIdAndDelete(req.params.id);
     return res.json({ message: "Teacher deleted successfully" });
+  } else if (role === "schoolAdmin") {
+    await SchoolAdmin.findByIdAndDelete(req.params.id);
+    return res.json({ message: "School Admin deleted successfully" });
   } else {
     await User.findByIdAndDelete(req.params.id);
     return res.json({ message: "Student deleted successfully" });
@@ -190,6 +218,8 @@ const toggleAccess = asyncHandler(async (req, res) => {
   let account;
   if (role === "teacher") {
     account = await Teacher.findById(req.params.id);
+  } else if (role === "schoolAdmin") {
+    account = await SchoolAdmin.findById(req.params.id);
   } else {
     account = await User.findById(req.params.id);
   }
@@ -217,6 +247,7 @@ module.exports = {
   getDashboardStats,
   getAllTeachers,
   getAllStudents,
+  getAllSchoolAdmins, // ADD THIS
   deleteAccount,
   toggleAccess,
 };

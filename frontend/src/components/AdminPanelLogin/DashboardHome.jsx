@@ -21,10 +21,29 @@ export default function DashboardHome() {
   const [showModal, setShowModal] = useState(false);
   const [modalType, setModalType] = useState("generated");
 
+  // ✅ ADD THIS: Function to get token
+  const getToken = () => {
+    return localStorage.getItem('token');
+  };
+
   useEffect(() => {
     const fetchStats = async () => {
       try {
-        const response = await fetch("/api/admin/dashboard/stats");
+        const token = getToken(); // ✅ GET TOKEN
+        const response = await fetch("/api/admin/dashboard/stats", {
+          headers: {
+            'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+            'Content-Type': 'application/json',
+          },
+        });
+        
+        if (response.status === 401) {
+          // Handle unauthorized
+          localStorage.removeItem('token');
+          window.location.href = '/admin-login';
+          return;
+        }
+        
         const data = await response.json();
         console.log("📊 API /dashboard/stats Response:", data);
         setStats(data);
@@ -35,7 +54,21 @@ export default function DashboardHome() {
 
     const fetchApprovalCounts = async () => {
       try {
-        const response = await fetch("/api/admin/approvals/counts");
+        const token = getToken(); // ✅ GET TOKEN
+        const response = await fetch("/api/admin/approvals/counts", {
+          headers: {
+            'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+            'Content-Type': 'application/json',
+          },
+        });
+        
+        if (response.status === 401) {
+          // Handle unauthorized
+          localStorage.removeItem('token');
+          window.location.href = '/admin-login';
+          return;
+        }
+        
         const data = await response.json();
         setApprovalCounts(data);
       } catch (error) {

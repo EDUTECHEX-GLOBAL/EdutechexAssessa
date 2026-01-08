@@ -125,10 +125,15 @@ export default function AdminNotificationBell() {
     }
   };
 
-  // ✅ FIXED: Mark as read with consistent token
+  // ✅ FIXED: Mark as read with consistent token - EVENT PARAMETER MADE OPTIONAL
   const markAsRead = async (notificationId, event) => {
-    event.preventDefault();
-    event.stopPropagation();
+    // ✅ Handle optional event parameter
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    if (event && typeof event.stopPropagation === 'function') {
+      event.stopPropagation();
+    }
     
     if (!isAdminAuthenticated()) {
       console.log('🔐 Not authenticated, cannot mark as read');
@@ -158,10 +163,15 @@ export default function AdminNotificationBell() {
     }
   };
 
-  // ✅ FIXED: Mark all as read with consistent token
+  // ✅ FIXED: Mark all as read with consistent token - EVENT PARAMETER MADE OPTIONAL
   const markAllAsRead = async (event) => {
-    event.preventDefault();
-    event.stopPropagation();
+    // ✅ Handle optional event parameter
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    if (event && typeof event.stopPropagation === 'function') {
+      event.stopPropagation();
+    }
     
     if (!isAdminAuthenticated()) {
       console.log('🔐 Not authenticated, cannot mark all as read');
@@ -191,10 +201,15 @@ export default function AdminNotificationBell() {
     }
   };
 
-  // ✅ FIXED: Delete notification with consistent token
+  // ✅ FIXED: Delete notification with consistent token - EVENT PARAMETER MADE OPTIONAL
   const deleteNotification = async (notificationId, event) => {
-    event.preventDefault();
-    event.stopPropagation();
+    // ✅ Handle optional event parameter
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    if (event && typeof event.stopPropagation === 'function') {
+      event.stopPropagation();
+    }
     
     if (!isAdminAuthenticated()) {
       console.log('🔐 Not authenticated, cannot delete notification');
@@ -393,9 +408,9 @@ export default function AdminNotificationBell() {
                   >
                     <Link
                       to={getNotificationLink(notification)}
-                      onClick={() => {
+                      onClick={(e) => {  // ✅ Get the actual event object
                         if (!notification.isRead) {
-                          markAsRead(notification._id, { preventDefault: () => {} });
+                          markAsRead(notification._id, e);  // ✅ Pass the real event
                         }
                         setIsOpen(false);
                       }}

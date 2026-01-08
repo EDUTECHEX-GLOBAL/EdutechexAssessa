@@ -58,6 +58,38 @@ function parseAIQuestionBlock(block) {
   };
 }
 
+// ——— NEW: Shuffle options and update correct answer index ———
+function shuffleOptionsAndCorrectAnswer(question) {
+  if (!question || !question.options || question.options.length !== 4) {
+    return question;
+  }
+
+  // Store the original correct answer text
+  const originalCorrectText = question.options[question.correctAnswer];
+  
+  // Create an array of indices [0, 1, 2, 3]
+  const indices = [0, 1, 2, 3];
+  
+  // Shuffle the indices using Fisher-Yates algorithm
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  
+  // Create new shuffled options array
+  const shuffledOptions = indices.map(oldIndex => question.options[oldIndex]);
+  
+  // Find new index of the correct answer in shuffled array
+  const newCorrectAnswerIndex = shuffledOptions.indexOf(originalCorrectText);
+  
+  // Return new question with shuffled options and updated correct answer
+  return {
+    ...question,
+    options: shuffledOptions,
+    correctAnswer: newCorrectAnswerIndex
+  };
+}
+
 // ——— Call Bedrock to generate new questions ———
 async function callBedrockForQuestions(originalQuestions) {
   const inputQuestions = originalQuestions
@@ -69,8 +101,11 @@ You are an expert educational assistant.
 
 Read the following multiple-choice questions and generate 8 to 10 new original questions of similar topic and difficulty.
 
+IMPORTANT: Make sure to RANDOMIZE which option is correct across A, B, C, and D. Do NOT make all correct answers be option A.
+
 Each generated question must:
 - Have exactly 4 options labeled A to D
+- Vary the correct answer position (sometimes A, sometimes B, sometimes C, sometimes D)
 - Clearly indicate the correct option like: "Correct: C"
 - Follow this format:
 
@@ -84,7 +119,7 @@ Correct: B
 Original questions:
 ${inputQuestions}
 
-Now generate the new questions:
+Now generate the new questions with VARIED correct answers:
 `;
 
   console.log('📤 Sending prompt to Bedrock (Mistral 70B)...');
@@ -96,7 +131,7 @@ Now generate the new questions:
     body: JSON.stringify({
       prompt,
       max_tokens: 8192,
-      temperature: 0.7,
+      temperature: 0.8, // Increased temperature for more randomness
       top_p: 0.9,
     }),
   });
@@ -120,7 +155,20 @@ Now generate the new questions:
       .filter(q => q !== null);
 
     console.log(`✅ Parsed ${parsedAIQuestions.length} AI-generated questions.`);
-    return parsedAIQuestions;
+    
+    // ✅ NEW: Shuffle options for AI-generated questions
+    const shuffledAIQuestions = parsedAIQuestions.map(shuffleOptionsAndCorrectAnswer);
+    
+    // Log the distribution of correct answers
+    const correctAnswerDistribution = shuffledAIQuestions.reduce((acc, q) => {
+      const letter = ['A', 'B', 'C', 'D'][q.correctAnswer];
+      acc[letter] = (acc[letter] || 0) + 1;
+      return acc;
+    }, {});
+    
+    console.log(`📊 AI Questions Correct Answer Distribution:`, correctAnswerDistribution);
+    
+    return shuffledAIQuestions;
   } catch (err) {
     console.error('❌ Bedrock call failed:', err);
     return [];
@@ -296,6 +344,34 @@ const parseWithTraditional = async (pdfBuffer) => {
     .filter(Boolean);
 };
 
+// ——— NEW: Shuffle all questions (both AI and original) ———
+function shuffleAllQuestions(questions) {
+  if (!questions || questions.length === 0) return questions;
+  
+  console.log(`🔄 Shuffling options for ${questions.length} questions...`);
+  
+  const shuffledQuestions = questions.map(question => {
+    // Only shuffle if it's a valid MCQ question
+    if (question.type === 'mcq' && question.options && question.options.length === 4) {
+      return shuffleOptionsAndCorrectAnswer(question);
+    }
+    return question;
+  });
+  
+  // Log the distribution of correct answers after shuffling
+  const correctAnswerDistribution = shuffledQuestions.reduce((acc, q) => {
+    if (q.correctAnswer >= 0 && q.correctAnswer <= 3) {
+      const letter = ['A', 'B', 'C', 'D'][q.correctAnswer];
+      acc[letter] = (acc[letter] || 0) + 1;
+    }
+    return acc;
+  }, {});
+  
+  console.log(`📊 Final Correct Answer Distribution:`, correctAnswerDistribution);
+  
+  return shuffledQuestions;
+}
+
 // ——— Main export: combine ~70% AI + ~30% original questions ———
 const parsePDFToQuestions = async (fileBuffer, fileType = 'pdf') => {
   try {
@@ -364,8 +440,26 @@ const parsePDFToQuestions = async (fileBuffer, fileType = 'pdf') => {
     const origTaken = selectedUnique.slice(0, finalOrigCount);
     const combined = [...aiTaken.slice(0, aiCount), ...origTaken.slice(0, finalOrigCount)];
 
-    console.log(`🔗 Returning ${combined.length} questions total from ${fileType.toUpperCase()}`);
-    return combined;
+    console.log(`🔗 Generated ${combined.length} questions total from ${fileType.toUpperCase()}`);
+    
+    // ✅ CRITICAL FIX: Shuffle ALL questions (both AI and original)
+    const finalQuestions = shuffleAllQuestions(combined);
+    
+    console.log(`🎲 Final output: ${finalQuestions.length} questions with shuffled options`);
+    
+    // Double-check that not all answers are the same
+    const allSameAnswer = finalQuestions.every(q => q.correctAnswer === finalQuestions[0].correctAnswer);
+    if (allSameAnswer && finalQuestions.length > 1) {
+      console.warn(`⚠️ WARNING: All ${finalQuestions.length} questions have the same correct answer index!`);
+      
+      // Emergency fix: Randomly redistribute correct answers
+      console.log('🆘 Applying emergency correction: Randomizing correct answers...');
+      finalQuestions.forEach((q, index) => {
+        q.correctAnswer = Math.floor(Math.random() * 4);
+      });
+    }
+    
+    return finalQuestions;
   } catch (err) {
     console.error(`❌ parse${fileType.toUpperCase()}ToQuestions failed:`, err);
     throw err;

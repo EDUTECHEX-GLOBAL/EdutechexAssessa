@@ -47,7 +47,15 @@ export default function AdminNotificationsPage() {
     }
   };
 
-  const markAsRead = async (id) => {
+  const markAsRead = async (id, event) => {
+    // ✅ Handle optional event parameter
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    if (event && typeof event.stopPropagation === 'function') {
+      event.stopPropagation();
+    }
+    
     try {
       const res = await fetch(`/api/admin/notifications/${id}/read`, {
         method: 'PATCH',
@@ -63,7 +71,15 @@ export default function AdminNotificationsPage() {
     } catch (err) { console.error(err); }
   };
 
-  const markAllAsRead = async () => {
+  const markAllAsRead = async (event) => {
+    // ✅ Handle optional event parameter
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    if (event && typeof event.stopPropagation === 'function') {
+      event.stopPropagation();
+    }
+    
     try {
       const res = await fetch(`/api/admin/notifications/mark-all-read`, {
         method: 'PATCH',
@@ -77,7 +93,15 @@ export default function AdminNotificationsPage() {
     } catch (err) { console.error(err); }
   };
 
-  const deleteNotification = async (id) => {
+  const deleteNotification = async (id, event) => {
+    // ✅ Handle optional event parameter
+    if (event && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    if (event && typeof event.stopPropagation === 'function') {
+      event.stopPropagation();
+    }
+    
     try {
       const res = await fetch(`/api/admin/notifications/${id}`, {
         method: 'DELETE',
@@ -120,6 +144,9 @@ export default function AdminNotificationsPage() {
       login_request: { icon: FaUserPlus, color: 'text-pink-600', bgColor: 'bg-pink-100', borderColor: 'border-pink-200', label: 'Registration' },
       assessment_uploaded: { icon: FaFileUpload, color: 'text-emerald-600', bgColor: 'bg-emerald-100', borderColor: 'border-emerald-200', label: 'Assessment' },
       assessment_taken: { icon: FaClipboardCheck, color: 'text-violet-600', bgColor: 'bg-violet-100', borderColor: 'border-violet-200', label: 'Attempt' },
+      approval_approved: { icon: FaCheckDouble, color: 'text-green-600', bgColor: 'bg-green-100', borderColor: 'border-green-200', label: 'Approval' },
+      approval_rejected: { icon: FaTrash, color: 'text-red-600', bgColor: 'bg-red-100', borderColor: 'border-red-200', label: 'Rejection' },
+      system_alert: { icon: FaBell, color: 'text-orange-600', bgColor: 'bg-orange-100', borderColor: 'border-orange-200', label: 'System Alert' },
     };
     return config[type] || { icon: FaBell, color: 'text-slate-600', bgColor: 'bg-slate-100', borderColor: 'border-slate-200', label: 'General' };
   };
@@ -127,10 +154,18 @@ export default function AdminNotificationsPage() {
   // Notification link
   const getNotificationLink = (n) => {
     switch (n.type) {
-      case 'login_request': return '/admin-dashboard/approvals';
-      case 'assessment_uploaded': return n.data?.assessmentType === 'sat'
-        ? '/admin-dashboard/sat-generated-assessments'
-        : '/admin-dashboard/standard-generated-assessments';
+      case 'login_request': 
+      case 'approval_approved':
+      case 'approval_rejected':
+        return '/admin-dashboard/approvals';
+      case 'assessment_uploaded': 
+        return n.data?.assessmentType === 'sat'
+          ? '/admin-dashboard/sat-generated-assessments'
+          : '/admin-dashboard/standard-generated-assessments';
+      case 'assessment_taken':
+        return n.data?.assessmentType === 'sat'
+          ? '/admin-dashboard/attempts/sat'
+          : '/admin-dashboard/attempts/standard';
       default: return '/admin-dashboard';
     }
   };
@@ -217,15 +252,19 @@ export default function AdminNotificationsPage() {
                     <h3 className={`font-semibold ${!n.isRead?'text-gray-900':'text-gray-700'}`}>{n.title}</h3>
                     <p className="text-sm text-gray-600 mb-2">{n.message}</p>
                     <div className="flex space-x-4 text-sm font-medium">
-                      <Link to={getNotificationLink(n)} className="flex items-center space-x-1 text-gray-700 hover:text-gray-900" onClick={() => !n.isRead && markAsRead(n._id)}>
+                      <Link 
+                        to={getNotificationLink(n)} 
+                        className="flex items-center space-x-1 text-gray-700 hover:text-gray-900"
+                        onClick={(e) => !n.isRead && markAsRead(n._id, e)}  // ✅ Pass event
+                      >
                         <FaEye className="text-xs"/> <span>View</span>
                       </Link>
                       {!n.isRead && (
-                        <button onClick={() => markAsRead(n._id)} className="flex items-center space-x-1 text-emerald-600 hover:text-emerald-700">
+                        <button onClick={(e) => markAsRead(n._id, e)} className="flex items-center space-x-1 text-emerald-600 hover:text-emerald-700">
                           <FaCheck className="text-xs"/> <span>Mark read</span>
                         </button>
                       )}
-                      <button onClick={() => deleteNotification(n._id)} className="flex items-center space-x-1 text-red-600 hover:text-red-700">
+                      <button onClick={(e) => deleteNotification(n._id, e)} className="flex items-center space-x-1 text-red-600 hover:text-red-700">
                         <FaTrash className="text-xs"/> <span>Delete</span>
                       </button>
                     </div>

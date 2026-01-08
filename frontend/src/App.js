@@ -46,7 +46,6 @@ import StudentManagement from "./components/AdminPanelLogin/StudentManagement";
 import AdminSatAttempts from "./components/AdminPanelLogin/AdminSatAttempts";
 import AdminStandardAttempts from "./components/AdminPanelLogin/AdminStandardAttempts";
 
-
 // 🆕 Import for Review Page
 import ReviewAssessmentPage from "./components/TeacherLogin/ReviewAssessmentPage";
 
@@ -59,6 +58,11 @@ import AdminNotificationsPage from "./components/AdminPanelLogin/AdminNotificati
 // Add this with your other imports:
 import SatAssessmentPreviewPage from "./components/AdminPanelLogin/SatAssessmentPreviewPage.jsx";
 import StandardAssessmentPreviewPage from "./components/AdminPanelLogin/StandardAssessmentPreviewPage";
+// School Admin imports
+import SchoolAdminLogin from "./components/SchoolAdminLogin/SchoolAdminLogin";
+import SchoolAdminDashboard from "./components/SchoolAdminLogin/SchoolAdminDashboard";
+import SchoolAdminAssessmentDetails from "./components/SchoolAdminLogin/SchoolAdminAssessmentDetails";
+
 
 // 🆕 Import new SEO pages
 import DiscoverPage from "./pages/DiscoverPage";
@@ -68,7 +72,6 @@ import TeamPage from "./pages/TeamPage";
 import PricingPage from "./pages/PricingPage";
 import FaqPage from "./pages/FaqPage";
 import ContactPage from "./pages/ContactPage";
-
 
 function App() {
   const { assessaData, reloadData } = useSelector((state) => state.root);
@@ -125,6 +128,9 @@ function App() {
         <Route path="/admin-profile-picture" element={<AdminProfilePicture />} />
         <Route path="/admin-main-page" element={<AdminMainPage />} />
 
+        {/* School Admin Flow */}
+        <Route path="/school-admin-login" element={<SchoolAdminLogin />} />
+
         {/* Try for free */}
         <Route path="/choose-role" element={<TryforFree />} />
 
@@ -151,6 +157,26 @@ function App() {
             </ProtectedRoute>
           }
         />
+        
+        {/* ✅ School Admin Dashboard Route */}
+        <Route
+          path="/school-admin-dashboard"
+          element={
+            <ProtectedRoute role="schoolAdmin">
+              <SchoolAdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+{/* 
+        <Route
+          path="/school-admin/uploads/:id"
+          element={
+            <ProtectedRoute role="schoolAdmin">
+              <SchoolAdminAssessmentDetails />
+            </ProtectedRoute>
+          }
+        /> */}
+
         <Route
           path="/assessment-library"
           element={

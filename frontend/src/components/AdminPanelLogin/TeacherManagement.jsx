@@ -8,10 +8,29 @@ export default function TeacherManagement() {
   const [teachersPerPage] = useState(5);
   const navigate = useNavigate();
 
+  // ✅ ADD THIS: Function to get token
+  const getToken = () => {
+    return localStorage.getItem('token');
+  };
+
   useEffect(() => {
     const fetchTeachers = async () => {
       try {
-        const res = await fetch("/api/admin/teachers");
+        const token = getToken(); // ✅ GET TOKEN
+        const res = await fetch("/api/admin/teachers", {
+          headers: {
+            'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+            'Content-Type': 'application/json',
+          },
+        });
+        
+        // ✅ ADD UNAUTHORIZED HANDLING
+        if (res.status === 401) {
+          localStorage.removeItem('token');
+          navigate('/admin-login');
+          return;
+        }
+        
         const data = await res.json();
         setTeachers(Array.isArray(data) ? data : []);
       } catch (error) {
@@ -22,14 +41,18 @@ export default function TeacherManagement() {
       }
     };
     fetchTeachers();
-  }, []);
+  }, [navigate]);
 
   const handleDelete = async (id) => {
     if (!window.confirm("Are you sure you want to delete this teacher?")) return;
     try {
+      const token = getToken(); // ✅ GET TOKEN
       await fetch(`/api/admin/${id}`, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+          "Content-Type": "application/json" 
+        },
         body: JSON.stringify({ role: "teacher" }),
       });
 
@@ -41,9 +64,13 @@ export default function TeacherManagement() {
 
   const handleGrantAccess = async (id) => {
     try {
+      const token = getToken(); // ✅ GET TOKEN
       await fetch(`/api/admin/${id}/toggle`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+          "Content-Type": "application/json" 
+        },
         body: JSON.stringify({ role: "teacher", action: "grant" }),
       });
 
@@ -57,9 +84,13 @@ export default function TeacherManagement() {
 
   const handleRevokeAccess = async (id) => {
     try {
+      const token = getToken(); // ✅ GET TOKEN
       await fetch(`/api/admin/${id}/toggle`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+          "Content-Type": "application/json" 
+        },
         body: JSON.stringify({ role: "teacher", action: "revoke" }),
       });
 

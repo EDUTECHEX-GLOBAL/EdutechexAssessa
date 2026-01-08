@@ -21,6 +21,12 @@ const assessmentSubmissionSchema = new mongoose.Schema({
     ref: "AssessmentUpload",
     required: true,
   },
+
+  schoolId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SchoolAdmin",
+      index: true
+  },
   responses: [responseSchema], // ✅ Replaces 'answers'
   score: { type: Number, required: true },
   totalMarks: { type: Number, required: true },

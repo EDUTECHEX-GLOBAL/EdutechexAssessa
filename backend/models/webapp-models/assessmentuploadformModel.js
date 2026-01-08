@@ -20,6 +20,11 @@ const assessmentSchema = new mongoose.Schema({
     ref: "Teacher",
     required: true
   },
+   schoolId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "SchoolAdmin",
+    index: true
+  },
   assessmentName: { type: String, required: true },
   subject: { type: String, required: true },
   gradeLevel: { type: String, required: true },

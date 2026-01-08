@@ -8,10 +8,29 @@ export default function StudentManagement() {
   const [studentsPerPage] = useState(8);
   const navigate = useNavigate();
 
+  // ✅ ADD THIS: Function to get token
+  const getToken = () => {
+    return localStorage.getItem('token');
+  };
+
   useEffect(() => {
     const fetchStudents = async () => {
       try {
-        const res = await fetch("/api/admin/students");
+        const token = getToken(); // ✅ GET TOKEN
+        const res = await fetch("/api/admin/students", {
+          headers: {
+            'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+            'Content-Type': 'application/json',
+          },
+        });
+        
+        // ✅ ADD UNAUTHORIZED HANDLING
+        if (res.status === 401) {
+          localStorage.removeItem('token');
+          navigate('/admin-login');
+          return;
+        }
+        
         const data = await res.json();
         setStudents(Array.isArray(data) ? data : []);
       } catch (error) {
@@ -22,14 +41,18 @@ export default function StudentManagement() {
       }
     };
     fetchStudents();
-  }, []);
+  }, [navigate]);
 
   const handleDelete = async (id) => {
     if (!window.confirm("Are you sure you want to delete this student?")) return;
     try {
+      const token = getToken(); // ✅ GET TOKEN
       await fetch(`/api/admin/${id}`, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+          "Content-Type": "application/json" 
+        },
         body: JSON.stringify({ role: "student" }),
       });
 
@@ -41,9 +64,13 @@ export default function StudentManagement() {
 
   const handleToggleAccess = async (id, action) => {
     try {
+      const token = getToken(); // ✅ GET TOKEN
       await fetch(`/api/admin/${id}/toggle`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: { 
+          'Authorization': `Bearer ${token}`, // ✅ ADD AUTHORIZATION HEADER
+          "Content-Type": "application/json" 
+        },
         body: JSON.stringify({ role: "student", action }),
       });
 

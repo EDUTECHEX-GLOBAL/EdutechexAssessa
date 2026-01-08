@@ -21,6 +21,12 @@ const satSubmissionSchema = new mongoose.Schema({
     ref: "SatAssessment",
     required: true,
   },
+
+  schoolId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "SchoolAdmin",
+      index: true
+  },
   responses: [satResponseSchema],
   score: { type: Number, required: true },
   totalMarks: { type: Number, required: true },

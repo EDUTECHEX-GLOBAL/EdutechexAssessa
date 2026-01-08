@@ -38,6 +38,11 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
+// ✅ Debug middleware
+app.use((req, res, next) => {
+  next();
+});
+
 // Middleware
 app.use(express.json());
 
@@ -63,9 +68,8 @@ const studentAttemptedAssessmentsRoutes = require("./routes/studentAttemptedAsse
 const proctoringRoutes = require("./routes/proctoringRoutes");
 const adminNotificationRoutes = require("./routes/adminNotificationRoutes");
 const subscriptionRoutes = require("./routes/subscriptionRoutes");
-
-
-
+const schoolAdminRoutes = require("./routes/schoolAdminRoutes"); // ✅ Unified routes
+const schoolAdminForgotPasswordRoutes = require("./routes/schoolAdmin_forgotpassword_routes");
 
 app.use("/api/users", userRoutes);
 app.use("/api/teachers", teacherRoutes);
@@ -76,21 +80,23 @@ app.use("/api/skillnaav", skillnaavRoute);
 app.use("/api/contact", skillnaavRoute);
 app.use("/api/ai-agent", problemsolvingagentRoutes);
 app.use("/api/assessments", assessmentuploadformRoutes);
-app.use("/api/upload", require("./routes/uploadProfilePicRoutes"));
+app.use("/api/upload", uploadProfilePicRoutes);
 app.use("/api/feedback", feedbackRoutes);
 app.use("/api/sat-feedback", satFeedbackRoutes);
 app.use("/api/study-plan", studyPlanRoutes);
-app.use("/api/sat-studyplan", satStudyPlanRoutes); // <-- mount here
+app.use("/api/sat-studyplan", satStudyPlanRoutes);
 app.use("/api/chat", studentChatRoutes);
 app.use("/api/chat", teacherChatbotRoutes);
-app.use("/api/sat-assessments",satAssessmentRoutes);
+app.use("/api/sat-assessments", satAssessmentRoutes);
 app.use("/api/generated-assessments", generatedAssessmentCountRoutes);
 app.use("/api/attempts", studentAttemptedAssessmentsRoutes);
 app.use("/api/proctoring", proctoringRoutes);
 app.use("/api/admin/notifications", adminNotificationRoutes);
 app.use("/api/subscription", subscriptionRoutes);
 
-
+// ✅ ONLY THESE TWO SCHOOL ADMIN ROUTES
+app.use("/api/school-admin", schoolAdminRoutes);
+app.use("/api/school-admin/forgot-password", schoolAdminForgotPasswordRoutes);
 
 // Serve static assets only in production
 if (process.env.NODE_ENV === "production") {

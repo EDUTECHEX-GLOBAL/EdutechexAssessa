@@ -38,6 +38,7 @@ const handleRoleNavigation = (role) => {
     student: "/student-login",
     teacher: "/teacher-login",
     admin: "/adminpanel-login",
+    schoolAdmin: "/school-admin-login",
   };
 
   navigate(routeMap[role], { state: { role } });
@@ -124,6 +125,22 @@ const handleRoleNavigation = (role) => {
                       </p>
                     </div>
                   </div>
+
+                  <div
+                    onClick={() => handleRoleNavigation("schoolAdmin")}
+                    className="cursor-pointer flex items-center gap-3 p-3 rounded-lg bg-gradient-to-r from-purple-50 to-purple-100 hover:shadow-md hover:scale-[1.02] transition transform"
+                  >
+                    <div className="p-2 bg-purple-500 text-white rounded-full">
+                      <FiUser className="text-lg" />
+                    </div>
+                    <div>
+                      <p className="font-medium text-gray-700">School Admin</p>
+                      <p className="text-sm text-gray-500">
+                        Manage your school&apos;s teachers & students
+                      </p>
+                    </div>
+                  </div>
+
 
                   <div
                     onClick={() => handleRoleNavigation("admin")}
