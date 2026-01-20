@@ -34,6 +34,13 @@ const {
   getAttemptDetails
 } = require("../controllers/schoolAttemptsController");
 
+const {
+  getSchoolAdminNotifications,
+  markNotificationAsRead,
+  markAllAsRead,
+  getUnreadCount
+} = require("../controllers/schoolAdminNotificationController");
+
 // ✅ Import school uploads controller (COMPLETE - includes exportAssessmentPDF)
 const {
   getSchoolUploads,
@@ -140,5 +147,11 @@ router.get("/uploads/:id", getUploadDetails);
 
 // ✅ PDF Export Route - THIS WAS MISSING!
 router.get("/uploads/:id/export", exportAssessmentPDF);
+
+// 🔔 Notification Management
+router.get("/notifications", getSchoolAdminNotifications);
+router.get("/notifications/unread-count", getUnreadCount);
+router.patch("/notifications/:id/read", markNotificationAsRead);
+router.patch("/notifications/mark-all-read", markAllAsRead);
 
 module.exports = router;

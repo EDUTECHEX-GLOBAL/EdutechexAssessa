@@ -1,9 +1,14 @@
-// Update your schoolAdminModel.js file
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 
 const schoolAdminSchema = new mongoose.Schema(
   {
+    schoolId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+    },
     schoolName: {
       type: String,
       required: [true, "School name is required"],
@@ -70,7 +75,7 @@ const schoolAdminSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: ["pending", "approved", "rejected", "inactive"],
-      default: "pending", // platform admin must approve
+      default: "pending",
     },
     isAdminApproved: {
       type: Boolean,
@@ -79,20 +84,17 @@ const schoolAdminSchema = new mongoose.Schema(
     rejectionReason: {
       type: String,
     },
-    // For OTP-based reset
     resetOtpCode: {
       type: String,
     },
     resetOtpExpire: {
       type: Date,
     },
-    // Add these for future school-student-teacher linking
     schoolCode: {
       type: String,
       unique: true,
       sparse: true,
     },
-    // Statistics fields (these can be auto-calculated later)
     totalStudents: {
       type: Number,
       default: 0,
@@ -137,11 +139,15 @@ const schoolAdminSchema = new mongoose.Schema(
     lastUpdated: {
       type: Date,
     },
+    unreadNotifications: {
+      type: Number,
+      default: 0
+    },
   },
   { timestamps: true }
 );
 
-// Hash password before save (only if modified)
+// Hash password before save
 schoolAdminSchema.pre("save", async function (next) {
   if (!this.isModified("password")) return next();
   const salt = await bcrypt.genSalt(10);
@@ -149,7 +155,7 @@ schoolAdminSchema.pre("save", async function (next) {
   next();
 });
 
-// Update lastUpdated timestamp before save
+// Update lastUpdated timestamp
 schoolAdminSchema.pre("save", function (next) {
   if (this.isModified()) {
     this.lastUpdated = Date.now();
@@ -157,12 +163,20 @@ schoolAdminSchema.pre("save", function (next) {
   next();
 });
 
-// Compare password
-schoolAdminSchema.methods.matchPassword = async function (enteredPassword) {
-  return await bcrypt.compare(enteredPassword, this.password);
-};
+// Generate schoolId if not present
+schoolAdminSchema.pre("save", function (next) {
+  if (!this.schoolId && this.schoolName) {
+    const namePart = this.schoolName
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .substring(0, 4)
+      .toUpperCase();
+    const randomPart = Math.floor(1000 + Math.random() * 9000);
+    this.schoolId = `${namePart}${randomPart}`;
+  }
+  next();
+});
 
-// Generate school code (optional)
+// Generate school code
 schoolAdminSchema.pre("save", async function (next) {
   if (!this.schoolCode && this.schoolName) {
     const prefix = this.schoolName.substring(0, 3).toUpperCase();
@@ -172,10 +186,16 @@ schoolAdminSchema.pre("save", async function (next) {
   next();
 });
 
-// Method to get public profile data (exclude sensitive info)
+// Compare password
+schoolAdminSchema.methods.matchPassword = async function (enteredPassword) {
+  return await bcrypt.compare(enteredPassword, this.password);
+};
+
+// Method to get public profile data
 schoolAdminSchema.methods.toProfileJSON = function () {
   return {
     _id: this._id,
+    schoolId: this.schoolId,
     schoolName: this.schoolName,
     schoolCode: this.schoolCode,
     address: this.address,

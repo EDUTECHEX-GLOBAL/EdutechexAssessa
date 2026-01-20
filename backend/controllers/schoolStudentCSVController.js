@@ -6,6 +6,9 @@ const Userwebapp = require("../models/webapp-models/userModel");
 const crypto = require("crypto");
 const sendEmail = require("../utils/mailer");
 
+// ✅ ADD THIS IMPORT
+const { createSchoolAdminNotification } = require("./schoolAdminNotificationController");
+
 // Helper function to generate random password
 const generatePassword = () => {
   return crypto.randomBytes(8).toString("hex");
@@ -172,6 +175,22 @@ const bulkUploadStudents = asyncHandler(async (req, res) => {
                 credentialsSentCount++;
               }
               
+              // ✅ ADD NOTIFICATION FOR UPDATED STUDENT
+              await createSchoolAdminNotification(schoolAdminId, {
+                type: "new_student_added",
+                title: "Student Updated",
+                message: `${row.name} (${row.email}) information has been updated`,
+                data: {
+                  studentId: existingStudent._id,
+                  studentName: row.name,
+                  studentEmail: row.email,
+                  grade: row.grade,
+                  status: "updated",
+                  credentialsSent: emailSent
+                },
+                relatedUserId: existingStudent._id
+              });
+              
               results.push({
                 name: existingStudent.name,
                 email: existingStudent.email,
@@ -204,6 +223,22 @@ const bulkUploadStudents = asyncHandler(async (req, res) => {
             });
 
             console.log(`✅ Created main user: ${student.email} (ID: ${student._id})`);
+
+            // ✅ ADD NOTIFICATION FOR NEW STUDENT
+            await createSchoolAdminNotification(schoolAdminId, {
+              type: "new_student_added",
+              title: "New Student Added",
+              message: `${row.name} (${row.email}) has been added to your school`,
+              data: {
+                studentId: student._id,
+                studentName: row.name,
+                studentEmail: row.email,
+                grade: row.grade,
+                status: "created",
+                credentialsSent: false
+              },
+              relatedUserId: student._id
+            });
 
             // Create in SchoolStudentCSV for tracking
             const csvStudent = await SchoolStudentCSV.create({
@@ -247,6 +282,19 @@ const bulkUploadStudents = asyncHandler(async (req, res) => {
               csvStudent.credentialsSentAt = new Date();
               await csvStudent.save();
               credentialsSentCount++;
+              
+              // ✅ UPDATE NOTIFICATION WITH EMAIL STATUS
+              await createSchoolAdminNotification(schoolAdminId, {
+                type: "credentials_resent",
+                title: "Credentials Sent",
+                message: `Login credentials sent to ${row.email}`,
+                data: {
+                  studentId: student._id,
+                  studentEmail: row.email,
+                  credentialsSent: true
+                },
+                relatedUserId: student._id
+              });
             }
 
             results.push({
@@ -398,6 +446,21 @@ const toggleStudentStatus = asyncHandler(async (req, res) => {
     csvStudent.status = status;
     await csvStudent.save();
 
+    // ✅ ADD NOTIFICATION FOR STATUS CHANGE
+    await createSchoolAdminNotification(req.user._id, {
+      type: status === "active" ? "student_login" : "new_student_added",
+      title: `Student Status ${status === "active" ? "Activated" : "Deactivated"}`,
+      message: `${csvStudent.name} (${csvStudent.email}) has been ${status === "active" ? "activated" : "deactivated"}`,
+      data: {
+        studentId: csvStudent._id,
+        studentName: csvStudent.name,
+        studentEmail: csvStudent.email,
+        previousStatus: csvStudent.status,
+        newStatus: status
+      },
+      relatedUserId: csvStudent.mainUserId
+    });
+
     res.json({
       success: true,
       message: `Student status updated to ${status}`,
@@ -463,6 +526,19 @@ const deleteStudent = asyncHandler(async (req, res) => {
         message: "Student not found"
       });
     }
+
+    // ✅ ADD NOTIFICATION BEFORE DELETION
+    await createSchoolAdminNotification(req.user._id, {
+      type: "new_student_added",
+      title: "Student Removed",
+      message: `${csvStudent.name} (${csvStudent.email}) has been removed from your school`,
+      data: {
+        studentName: csvStudent.name,
+        studentEmail: csvStudent.email,
+        grade: csvStudent.grade,
+        removalDate: new Date()
+      }
+    });
 
     // ✅ ALSO delete from main Userwebapp if linked
     if (csvStudent.mainUserId) {

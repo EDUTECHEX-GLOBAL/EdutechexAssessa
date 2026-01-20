@@ -27,30 +27,38 @@ const SignupForm = ({ onSwitch }) => {
   });
 
   const handleSubmit = async (values, { setSubmitting }) => {
-    try {
-      const { confirmPassword, ...formData } = values; // remove confirmPassword
+  try {
+    const { confirmPassword, ...formData } = values; // remove confirmPassword
 
-      const { data } = await axios.post(
-        `${process.env.REACT_APP_API_URL}/api/school-admin/register`,
-        {
-          ...formData,
-          role: "schoolAdmin", // ✅ fixed role
-        }
-      );
+    const { data } = await axios.post(
+      `${process.env.REACT_APP_API_URL}/api/school-admin/register`,
+      {
+        ...formData,
+        role: "schoolAdmin", // ✅ fixed role
+      }
+    );
 
-      console.log("School Admin Signup Successful:", data);
-      alert(
-        "School registered successfully! Please wait for Super Admin approval."
-      );
-      onSwitch(); // Switch to login
-    } catch (error) {
-      setErrorMessage(
-        error.response?.data?.message || "Signup failed. Try again."
-      );
+    console.log("School Admin Signup Successful:", data);
+    
+    // Optional: Store schoolId if needed for future use
+    if (data.schoolAdmin && data.schoolAdmin.schoolId) {
+      console.log("Generated School ID:", data.schoolAdmin.schoolId);
+      // You can store this in context or localStorage if needed
+      // localStorage.setItem('pendingSchoolId', data.schoolAdmin.schoolId);
     }
-    setSubmitting(false);
-  };
-
+    
+    alert(
+      "School registered successfully! Please wait for Super Admin approval."
+    );
+    onSwitch(); // Switch to login
+  } catch (error) {
+    console.error("Signup error:", error);
+    setErrorMessage(
+      error.response?.data?.message || "Signup failed. Try again."
+    );
+  }
+  setSubmitting(false);
+};
   return (
     <>
       <h2 className="text-3xl font-bold text-gray-800 mb-8">

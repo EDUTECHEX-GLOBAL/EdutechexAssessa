@@ -2,4 +2,4 @@
 User-agent: *
 Disallow:
 
-Sitemap: https://assessaai.com/sitemap.xml
+Sitemap: https://edutechexassessa.com/sitemap.xml

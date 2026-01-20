@@ -22,7 +22,8 @@ import {
   FaFileAlt,
   FaTimes,
   FaArrowLeft,
-  FaSpinner // Added for loading
+  FaSpinner,
+  FaBell // Added for notifications menu
 } from 'react-icons/fa';
 import { IoPersonCircleOutline } from 'react-icons/io5';
 import { MdSchool, MdGroupAdd, MdAdminPanelSettings } from 'react-icons/md';
@@ -38,6 +39,10 @@ import SchoolAdminProfile from "./SchoolAdminProfile";
 import SchoolAdminAttemptsPage from "./SchoolAdminAttemptsPage";
 import SchoolAdminUploadsPage from "./SchoolAdminUploadsPage";
 import SchoolAdminAssessmentDetails from "./SchoolAdminAssessmentDetails";
+import SchoolAdminNotifications from "./SchoolAdminNotifications"; // ADD THIS IMPORT
+
+// ✅ MODIFIED: Pass prop to notification bell
+import SchoolAdminNotificationBell from "./SchoolAdminNotificationBell";
 
 export default function SchoolAdminDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -235,6 +240,17 @@ export default function SchoolAdminDashboard() {
     setCurrentView("uploads");
     setSelectedAssessment(null);
     setSelectedAssessmentId(null);
+  };
+
+  // Handle view all notifications
+  const handleViewAllNotifications = () => {
+    setCurrentView("notifications");
+    setSidebarOpen(false); // Close sidebar on mobile
+  };
+
+  // Handle back from notifications
+  const handleBackFromNotifications = () => {
+    setCurrentView("dashboard");
   };
 
   const handleLogout = () => {
@@ -490,6 +506,19 @@ export default function SchoolAdminDashboard() {
             )}
           </div>
         );
+      case "notifications": // ✅ ADDED NOTIFICATIONS CASE
+        return (
+          <div>
+            <button
+              onClick={handleBackFromNotifications}
+              className="flex items-center text-blue-600 hover:text-blue-800 font-medium mb-6"
+            >
+              <FaArrowLeft className="mr-2" />
+              Back to Dashboard
+            </button>
+            <SchoolAdminNotifications />
+          </div>
+        );
       case "dashboard":
       default:
         return <DashboardHome />;
@@ -557,6 +586,18 @@ export default function SchoolAdminDashboard() {
             <span className="font-medium">Reports</span>
           </button>
 
+          {/* ✅ ADDED NOTIFICATIONS MENU ITEM */}
+          {/* <button 
+            onClick={() => setCurrentView("notifications")}
+            className={`flex items-center space-x-3 py-3 px-4 rounded-lg w-full text-left ${currentView === "notifications" ? "bg-yellow-50 text-yellow-600 border border-yellow-200" : "text-gray-700 hover:bg-gray-100"}`}
+          >
+            <FaBell className="text-lg" />
+            <span className="font-medium">Notifications</span>
+            <span className="ml-auto px-2 py-1 bg-yellow-100 text-yellow-800 rounded-full text-xs">
+              {stats?.notifications?.unread || 0}
+            </span>
+          </button> */}
+
           <button 
             onClick={() => setCurrentView("profile")}
             className={`group flex items-center space-x-3 py-3.5 px-4 rounded-xl w-full text-left transition-all duration-300 ${currentView === "profile" ? "bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-md" : "text-gray-700 hover:bg-gradient-to-r hover:from-emerald-50 hover:to-emerald-100 hover:text-emerald-700"}`}
@@ -611,7 +652,9 @@ export default function SchoolAdminDashboard() {
             </div>
           </div>
 
-          <div className="flex items-center space-x-3 w-full md:w-auto justify-end">
+          {/* ✅ MODIFIED: Pass onViewAllNotifications prop */}
+          <div className="flex items-center space-x-4 w-full md:w-auto justify-end">
+            <SchoolAdminNotificationBell onViewAllNotifications={handleViewAllNotifications} />
             <div className="text-right">
               <p className="font-semibold text-gray-900">{schoolAdminInfo?.schoolName || "School Admin"}</p>
               <p className="text-sm text-gray-600">School Administrator</p>

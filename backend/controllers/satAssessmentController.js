@@ -8,6 +8,9 @@ const sendEmail = require("../utils/mailer");
 const Userwebapp = require("../models/webapp-models/userModel");
 const Teacher = require("../models/webapp-models/teacherModel");
 
+// ✅ ADD THIS IMPORT
+const { createSchoolAdminNotification } = require("./schoolAdminNotificationController");
+
 
 
 // Upload SAT Assessment
@@ -45,6 +48,7 @@ exports.uploadSATAssessment = async (req, res) => {
     // Background processing with file type support
     (async () => {
       const difficulties = ["easy", "medium", "hard", "very hard"];
+      let firstAssessmentId = null;
 
       for (const difficulty of difficulties) {
         console.log(`🔄 [BG] Generating ${fileType.toUpperCase()} difficulty: ${difficulty}`);
@@ -84,10 +88,35 @@ exports.uploadSATAssessment = async (req, res) => {
           });
 
           await assessment.save();
+          
+          // Store first assessment ID for notification
+          if (!firstAssessmentId) {
+            firstAssessmentId = assessment._id;
+          }
+          
           console.log(`✅ [BG] Saved ${difficulty} with ${questions.length} questions from ${fileType.toUpperCase()}`);
         } catch (saveErr) {
           console.error(`❌ [BG] Failed to save ${difficulty} assessment:`, saveErr.message);
         }
+      }
+
+      // ✅ ADD NOTIFICATION FOR SCHOOL ADMIN
+      if (schoolId && firstAssessmentId) {
+        await createSchoolAdminNotification(schoolId, {
+          type: "assessment_generated",
+          title: "New SAT Assessment Generated",
+          message: `Teacher uploaded "${satTitle}" (${sectionType}) with 4 difficulty levels`,
+          data: {
+            teacherId: teacherId,
+            satTitle: satTitle,
+            sectionType: sectionType,
+            difficultyLevels: difficulties.length,
+            fileType: fileType,
+            isSAT: true
+          },
+          relatedUserId: teacherId,
+          relatedAssessmentId: firstAssessmentId
+        });
       }
 
       console.log(`🏁 [BG] ${fileType.toUpperCase()} generation completed for: ${satTitle}`);
@@ -122,7 +151,6 @@ exports.getMySATAssessments = async (req, res) => {
   }
 };
 
-// ✅ Delete SAT Assessment
 // ✅ Delete SAT Assessment
 exports.deleteSATAssessment = async (req, res) => {
   try {
@@ -368,52 +396,79 @@ exports.submitSatAssessment = async (req, res) => {
     const percentage = (score / totalMarks) * 100;
 
     const submission = new SatSubmission({
-  studentId,
-  assessmentId: assessment._id,
-  schoolId: schoolId,
-  responses,
-  score,
-  totalMarks,
-  percentage: parseFloat(percentage.toFixed(2)),
-  timeTaken,
-  proctoringData: {
-    mode: mode, // Add this line
-    violationCount: 0,
-    sessionDuration: timeTaken
-  }
-});
+      studentId,
+      assessmentId: assessment._id,
+      schoolId: schoolId,
+      responses,
+      score,
+      totalMarks,
+      percentage: parseFloat(percentage.toFixed(2)),
+      timeTaken,
+      proctoringData: {
+        mode: mode, // Add this line
+        violationCount: 0,
+        sessionDuration: timeTaken
+      }
+    });
 
-await submission.save();
+    await submission.save();
 
-// ADD THIS AFTER submission save:
-const user = await Userwebapp.findById(studentId);
-await user.syncTotalAttempts();
-   
-// ✅ Generate PDF + Send Email
+    // ADD THIS AFTER submission save:
+    const user = await Userwebapp.findById(studentId);
+    await user.syncTotalAttempts();
+       
+    // ✅ Generate PDF + Send Email
 
-try {
-  const student = await Userwebapp.findById(studentId).select("name email");
-  if (student && student.email) {
-    const pdfBuffer = await generateScoreReportPDF(
-      submission,
-      student,
-      assessment,
-      "sat"
-    );
+    try {
+      const student = await Userwebapp.findById(studentId).select("name email");
+      if (student && student.email) {
+        const pdfBuffer = await generateScoreReportPDF(
+          submission,
+          student,
+          assessment,
+          "sat"
+        );
 
-    await sendEmail.sendScoreReportEmail(
-      student.email,
-      student.name || "Student",
-      pdfBuffer,
-      "sat"
-    );
-  } else {
-    console.warn("⚠️ Student email not found; skipping SAT score report send.");
-  }
-} catch (err) {
-  console.error("❌ Failed to generate/send SAT score report:", err);
-  // Don’t throw → keep submission success even if email fails
-}
+        await sendEmail.sendScoreReportEmail(
+          student.email,
+          student.name || "Student",
+          pdfBuffer,
+          "sat"
+        );
+      } else {
+        console.warn("⚠️ Student email not found; skipping SAT score report send.");
+      }
+    } catch (err) {
+      console.error("❌ Failed to generate/send SAT score report:", err);
+      // Don't throw → keep submission success even if email fails
+    }
+
+    // ✅ ADD NOTIFICATION FOR SCHOOL ADMIN
+    if (schoolId) {
+      const student = await Userwebapp.findById(studentId).select("name");
+      
+      await createSchoolAdminNotification(schoolId, {
+        type: "assessment_attempted",
+        title: "SAT Assessment Attempted",
+        message: `${student.name || "A student"} attempted SAT "${assessment.satTitle}" and scored ${parseFloat(percentage.toFixed(2))}%`,
+        data: {
+          studentId: studentId,
+          studentName: student.name,
+          assessmentId: assessment._id,
+          assessmentName: assessment.satTitle,
+          sectionType: assessment.sectionType,
+          score: score,
+          totalMarks: totalMarks,
+          percentage: parseFloat(percentage.toFixed(2)),
+          timeTaken: timeTaken,
+          isSAT: true,
+          submittedAt: new Date()
+        },
+        relatedUserId: studentId,
+        relatedAssessmentId: assessment._id,
+        relatedSubmissionId: submission._id
+      });
+    }
 
     res.status(200).json({ 
       success: true,
@@ -495,7 +550,7 @@ exports.getSatStudentProgress = async (req, res) => {
   try {
     const teacherId = req.user._id;
 
-    // All submissions for this teacher’s SAT assessments
+    // All submissions for this teacher's SAT assessments
     const submissions = await SatSubmission.find()
       .populate({
         path: "assessmentId",
@@ -507,7 +562,7 @@ exports.getSatStudentProgress = async (req, res) => {
         select: "name class",
       });
 
-    // Keep only this teacher’s
+    // Keep only this teacher's
     const filtered = submissions.filter((s) => s.assessmentId);
 
     // 🔎 Build sets to query feedbacks (Feedback schema has studentId + assessmentId)

@@ -7,7 +7,7 @@ const generateToken = require("../utils/generateToken");
 const sendEmail = require("../utils/mailer");
 const { createAdminNotification } = require("./adminNotificationController");
 
-// ✅ NEW: Import assessment models for dashboard stats
+// Import assessment models
 const AssessmentUpload = require("../models/webapp-models/assessmentuploadformModel");
 const SatAssessment = require("../models/webapp-models/satAssessmentModel");
 
@@ -26,17 +26,48 @@ const registerSchoolAdmin = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "School admin already exists." });
   }
 
+  // Generate unique schoolId
+  const generateSchoolId = () => {
+    const namePart = schoolName
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .substring(0, 4)
+      .toUpperCase();
+    const randomPart = Math.floor(1000 + Math.random() * 9000);
+    return `${namePart}${randomPart}`;
+  };
+
+  // Check if schoolId already exists
+  let schoolId;
+  let attempts = 0;
+  let isUnique = false;
+  
+  while (!isUnique && attempts < 10) {
+    schoolId = generateSchoolId();
+    const existingWithSchoolId = await SchoolAdmin.findOne({ schoolId });
+    if (!existingWithSchoolId) {
+      isUnique = true;
+    }
+    attempts++;
+  }
+
+  if (!isUnique) {
+    return res.status(500).json({ 
+      message: "Could not generate unique school ID. Please try again." 
+    });
+  }
+
   const schoolAdmin = await SchoolAdmin.create({
     schoolName,
     city,
     email,
     password,
+    schoolId,
     role: "schoolAdmin",
     status: "pending",
     isAdminApproved: false,
   });
 
-  // Notify platform admin (Super Admin) that a school wants access
+  // Notify platform admin
   try {
     const platformAdmin = await Admin.findOne();
 
@@ -47,6 +78,7 @@ const registerSchoolAdmin = asyncHandler(async (req, res) => {
         message: `${schoolAdmin.schoolName} (${schoolAdmin.email}) from ${schoolAdmin.city} has requested a School Admin account.`,
         data: {
           schoolAdminId: schoolAdmin._id,
+          schoolId: schoolAdmin.schoolId,
           email: schoolAdmin.email,
           schoolName: schoolAdmin.schoolName,
           city: schoolAdmin.city,
@@ -63,6 +95,7 @@ const registerSchoolAdmin = asyncHandler(async (req, res) => {
       "School Admin registered successfully. Please wait for platform admin approval.",
     schoolAdmin: {
       _id: schoolAdmin._id,
+      schoolId: schoolAdmin.schoolId,
       schoolName: schoolAdmin.schoolName,
       email: schoolAdmin.email,
       status: schoolAdmin.status,
@@ -80,7 +113,6 @@ const authSchoolAdmin = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "Invalid Email or Password!" });
   }
 
-  // status checks similar to student/teacher/admin
   if (schoolAdmin.status === "pending") {
     return res
       .status(403)
@@ -104,6 +136,7 @@ const authSchoolAdmin = asyncHandler(async (req, res) => {
   if (await schoolAdmin.matchPassword(password)) {
     res.json({
       _id: schoolAdmin._id,
+      schoolId: schoolAdmin.schoolId,
       schoolName: schoolAdmin.schoolName,
       city: schoolAdmin.city,
       email: schoolAdmin.email,
@@ -139,7 +172,7 @@ const updateSchoolAdminProfile = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: "School Admin not found" });
   }
 
-  // Fields that can be updated by school admin
+  // Fields that can be updated
   const updatableFields = {
     schoolName: req.body.schoolName,
     address: req.body.address,
@@ -152,7 +185,6 @@ const updateSchoolAdminProfile = asyncHandler(async (req, res) => {
     establishedYear: req.body.establishedYear,
     schoolType: req.body.schoolType,
     boardAffiliation: req.body.boardAffiliation,
-    // These might be calculated automatically later, but allowing for manual updates
     totalStudents: req.body.totalStudents,
     totalTeachers: req.body.totalTeachers,
     classes: req.body.classes,
@@ -171,9 +203,10 @@ const updateSchoolAdminProfile = asyncHandler(async (req, res) => {
 
   const updatedSchoolAdmin = await schoolAdmin.save();
 
-  // Prepare response without sensitive data
+  // Prepare response
   const responseData = {
     _id: updatedSchoolAdmin._id,
+    schoolId: updatedSchoolAdmin.schoolId,
     schoolName: updatedSchoolAdmin.schoolName,
     schoolCode: updatedSchoolAdmin.schoolCode,
     address: updatedSchoolAdmin.address,
@@ -242,20 +275,26 @@ const updateSchoolAdminPassword = asyncHandler(async (req, res) => {
   });
 });
 
-// ✅ FIXED & ENHANCED: GET /api/school-admin/dashboard/stats
+// GET /api/school-admin/dashboard/stats
 const getDashboardStats = asyncHandler(async (req, res) => {
   try {
     const schoolAdminId = req.user._id;
     
-    // Import CSV models ONLY (not main user models)
+    // Get school admin with schoolId
+    const schoolAdmin = await SchoolAdmin.findById(schoolAdminId).select("schoolName schoolId totalStudents totalTeachers");
+    
+    if (!schoolAdmin) {
+      return res.status(404).json({ 
+        success: false, 
+        message: "School Admin not found" 
+      });
+    }
+
+    // Import CSV models
     const SchoolStudentCSV = require("../models/webapp-models/schoolStudentCSVModel");
     const SchoolTeacherCSV = require("../models/webapp-models/schoolTeacherCSVModel");
-    const SchoolAdmin = require("../models/webapp-models/schoolAdminModel");
     
-    // Get school admin info
-    const schoolAdmin = await SchoolAdmin.findById(schoolAdminId).select("schoolName totalStudents totalTeachers");
-    
-    // ✅ COUNT ONLY CSV-UPLOADED STUDENTS
+    // Count CSV-uploaded students
     const studentStats = await SchoolStudentCSV.aggregate([
       { $match: { schoolAdmin: schoolAdminId } },
       { 
@@ -266,7 +305,7 @@ const getDashboardStats = asyncHandler(async (req, res) => {
       }
     ]);
     
-    // ✅ COUNT ONLY CSV-UPLOADED TEACHERS
+    // Count CSV-uploaded teachers
     const teacherStats = await SchoolTeacherCSV.aggregate([
       { $match: { schoolAdmin: schoolAdminId } },
       { 
@@ -300,26 +339,22 @@ const getDashboardStats = asyncHandler(async (req, res) => {
     const studentCSVStats = transformStats(studentStats);
     const teacherCSVStats = transformStats(teacherStats);
 
-    // Calculate active counts (for dashboard cards)
+    // Calculate active counts
     const activeStudents = studentCSVStats.active || 0;
     const inactiveStudents = studentCSVStats.inactive || 0;
     const activeTeachers = teacherCSVStats.active || 0;
     const inactiveTeachers = teacherCSVStats.inactive || 0;
 
-    // ✅ FIXED: Get teacher-generated assessment counts
+    // Get assessment counts using schoolId
     const [totalStandard, totalSAT, recentStandard, recentSAT] = await Promise.all([
-      // Total standard assessments
-      AssessmentUpload.countDocuments({ schoolId: schoolAdminId }),
-      // Total SAT assessments
-      SatAssessment.countDocuments({ schoolId: schoolAdminId }),
-      // Recent standard assessments (last 7 days)
+      AssessmentUpload.countDocuments({ schoolId: schoolAdmin.schoolId }),
+      SatAssessment.countDocuments({ schoolId: schoolAdmin.schoolId }),
       AssessmentUpload.countDocuments({ 
-        schoolId: schoolAdminId,
+        schoolId: schoolAdmin.schoolId,
         createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
       }),
-      // Recent SAT assessments (last 7 days)
       SatAssessment.countDocuments({ 
-        schoolId: schoolAdminId,
+        schoolId: schoolAdmin.schoolId,
         createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
       })
     ]);
@@ -327,39 +362,35 @@ const getDashboardStats = asyncHandler(async (req, res) => {
     // Calculate totals
     const totalUploads = totalStandard + totalSAT;
     const recentUploads = recentStandard + recentSAT;
-    const studentAttemptsTotal = 0; // Placeholder - implement actual counting if needed
+    const studentAttemptsTotal = 0;
 
-    // Calculate engagement rate (based on CSV users only)
+    // Calculate engagement rate
     const totalCSVUsers = studentCSVStats.total + teacherCSVStats.total;
     const activeCSVUsers = activeStudents + activeTeachers;
     const engagementRate = totalCSVUsers > 0 ? Math.round((activeCSVUsers / totalCSVUsers) * 100) : 0;
 
-    // Placeholder data for average score
-    const averageScore = 0; // Placeholder - you can implement actual average calculation later
+    // Placeholder data
+    const averageScore = 0;
 
     res.json({
       success: true,
       stats: {
-        // Card 1: Generated Assessments (USING REAL DATA NOW)
         generatedAssessments: {
           total: totalUploads || 0,
           recent: recentUploads || 0,
           activeTeachers: activeTeachers,
           inactiveTeachers: inactiveTeachers
         },
-        // Card 2: Student Attempts (using CSV student counts)
         studentAttempts: {
           total: studentAttemptsTotal,
           activeStudents: activeStudents,
           inactiveStudents: inactiveStudents
         },
-        // Card 3: Analytics (based on CSV users only)
         analytics: {
           engagementRate: engagementRate,
-          totalAssessments: totalUploads || 0, // Now using actual number
+          totalAssessments: totalUploads || 0,
           averageScore: averageScore
         },
-        // ✅ ONLY CSV USER COUNTS FOR SIDEBAR
         students: {
           total: studentCSVStats.total || 0,
           active: activeStudents,
@@ -372,8 +403,9 @@ const getDashboardStats = asyncHandler(async (req, res) => {
         },
         schoolInfo: {
           name: schoolAdmin?.schoolName || "Your School",
-          totalStudents: studentCSVStats.total || 0, // CSV students only
-          totalTeachers: teacherCSVStats.total || 0  // CSV teachers only
+          schoolId: schoolAdmin?.schoolId || "",
+          totalStudents: studentCSVStats.total || 0,
+          totalTeachers: teacherCSVStats.total || 0
         }
       }
     });

@@ -9,6 +9,9 @@ const { generateScoreReportPDF } = require("../utils/scoreReport");
 const sendEmail = require("../utils/mailer");
 const Teacher = require("../models/webapp-models/teacherModel");
 
+// ✅ ADD THIS IMPORT
+const { createSchoolAdminNotification } = require("./schoolAdminNotificationController");
+
 
 // @desc    Upload assessment and parse questions
 // @route   POST /api/assessments/upload
@@ -64,6 +67,26 @@ const uploadAssessment = asyncHandler(async (req, res) => {
       fileType
     });
     createdAssessments.push(assessment);
+  }
+
+  // ✅ ADD NOTIFICATION FOR SCHOOL ADMIN
+  if (schoolId) {
+    await createSchoolAdminNotification(schoolId, {
+      type: "assessment_generated",
+      title: "New Assessment Generated",
+      message: `Teacher uploaded "${assessmentName}" with ${questions.length} questions`,
+      data: {
+        teacherId: req.user._id,
+        assessmentName: assessmentName,
+        subject: subject,
+        gradeLevel: gradeLevel,
+        difficultyLevels: difficulties.length,
+        questionCount: questions.length,
+        fileType: fileType
+      },
+      relatedUserId: req.user._id,
+      relatedAssessmentId: createdAssessments[0]._id
+    });
   }
 
   res.status(201).json({
@@ -288,12 +311,6 @@ const getAssessmentForAttempt = asyncHandler(async (req, res) => {
 // @desc    Submit assessment answers
 // @route   POST /api/assessments/:id/submit
 // @access  Private (Student)
-// @desc    Submit assessment answers
-// @route   POST /api/assessments/:id/submit
-// @access  Private (Student)
-// @desc    Submit assessment answers
-// @route   POST /api/assessments/:id/submit
-// @access  Private (Student)
 const submitAssessment = asyncHandler(async (req, res) => {
   const { answers, timeTaken, mode = "test" } = req.body;
   const assessmentId = req.params.id;
@@ -386,9 +403,33 @@ await user.syncTotalAttempts();
   }
 } catch (err) {
   console.error("❌ Failed to generate/send standard score report:", err);
-  // Don’t throw → keep submission success even if email fails
+  // Don't throw → keep submission success even if email fails
 }
 
+  // ✅ ADD NOTIFICATION FOR SCHOOL ADMIN
+  if (schoolId) {
+    const student = await Userwebapp.findById(studentId).select("name");
+    
+    await createSchoolAdminNotification(schoolId, {
+      type: "assessment_attempted",
+      title: "Assessment Attempted",
+      message: `${student.name || "A student"} attempted "${assessment.assessmentName}" and scored ${parseFloat(percentage.toFixed(2))}%`,
+      data: {
+        studentId: studentId,
+        studentName: student.name,
+        assessmentId: assessmentId,
+        assessmentName: assessment.assessmentName,
+        score: score,
+        totalMarks: totalMarks,
+        percentage: parseFloat(percentage.toFixed(2)),
+        timeTaken: timeTaken,
+        submittedAt: new Date()
+      },
+      relatedUserId: studentId,
+      relatedAssessmentId: assessmentId,
+      relatedSubmissionId: submission._id
+    });
+  }
 
   res.status(201).json({
     message: "Assessment submitted successfully",

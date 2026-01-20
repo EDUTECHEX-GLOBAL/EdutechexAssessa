@@ -6,6 +6,9 @@ const Teacher = require("../models/webapp-models/teacherModel");
 const crypto = require("crypto");
 const sendEmail = require("../utils/mailer");
 
+// ✅ ADD THIS IMPORT
+const { createSchoolAdminNotification } = require("./schoolAdminNotificationController");
+
 // Helper function to generate random password
 const generatePassword = () => {
   return crypto.randomBytes(8).toString("hex");
@@ -172,6 +175,22 @@ const bulkUploadTeachers = asyncHandler(async (req, res) => {
                 credentialsSentCount++;
               }
               
+              // ✅ ADD NOTIFICATION FOR UPDATED TEACHER
+              await createSchoolAdminNotification(schoolAdminId, {
+                type: "new_teacher_added",
+                title: "Teacher Updated",
+                message: `${row.name} (${row.email}) information has been updated`,
+                data: {
+                  teacherId: existingTeacher._id,
+                  teacherName: row.name,
+                  teacherEmail: row.email,
+                  subject: row.subject,
+                  status: "updated",
+                  credentialsSent: emailSent
+                },
+                relatedUserId: existingTeacher._id
+              });
+              
               results.push({
                 name: existingTeacher.name,
                 email: existingTeacher.email,
@@ -202,6 +221,22 @@ const bulkUploadTeachers = asyncHandler(async (req, res) => {
             });
 
             console.log(`✅ Created main teacher: ${teacher.email} (ID: ${teacher._id})`);
+
+            // ✅ ADD NOTIFICATION FOR NEW TEACHER
+            await createSchoolAdminNotification(schoolAdminId, {
+              type: "new_teacher_added",
+              title: "New Teacher Added",
+              message: `${row.name} (${row.email}) has been added to your school`,
+              data: {
+                teacherId: teacher._id,
+                teacherName: row.name,
+                teacherEmail: row.email,
+                subject: row.subject,
+                status: "created",
+                credentialsSent: false
+              },
+              relatedUserId: teacher._id
+            });
 
             // Also create in SchoolTeacherCSV for tracking
             const csvTeacher = await SchoolTeacherCSV.create({
@@ -245,6 +280,19 @@ const bulkUploadTeachers = asyncHandler(async (req, res) => {
               csvTeacher.credentialsSentAt = new Date();
               await csvTeacher.save();
               credentialsSentCount++;
+              
+              // ✅ UPDATE NOTIFICATION WITH EMAIL STATUS
+              await createSchoolAdminNotification(schoolAdminId, {
+                type: "credentials_resent",
+                title: "Credentials Sent",
+                message: `Login credentials sent to ${row.email}`,
+                data: {
+                  teacherId: teacher._id,
+                  teacherEmail: row.email,
+                  credentialsSent: true
+                },
+                relatedUserId: teacher._id
+              });
             }
 
             results.push({
@@ -396,6 +444,21 @@ const toggleTeacherStatus = asyncHandler(async (req, res) => {
     csvTeacher.status = status;
     await csvTeacher.save();
 
+    // ✅ ADD NOTIFICATION FOR STATUS CHANGE
+    await createSchoolAdminNotification(req.user._id, {
+      type: status === "active" ? "teacher_login" : "new_teacher_added",
+      title: `Teacher Status ${status === "active" ? "Activated" : "Deactivated"}`,
+      message: `${csvTeacher.name} (${csvTeacher.email}) has been ${status === "active" ? "activated" : "deactivated"}`,
+      data: {
+        teacherId: csvTeacher._id,
+        teacherName: csvTeacher.name,
+        teacherEmail: csvTeacher.email,
+        previousStatus: csvTeacher.status,
+        newStatus: status
+      },
+      relatedUserId: csvTeacher.mainUserId
+    });
+
     res.json({
       success: true,
       message: `Teacher status updated to ${status}`,
@@ -461,6 +524,19 @@ const deleteTeacher = asyncHandler(async (req, res) => {
         message: "Teacher not found"
       });
     }
+
+    // ✅ ADD NOTIFICATION BEFORE DELETION
+    await createSchoolAdminNotification(req.user._id, {
+      type: "new_teacher_added",
+      title: "Teacher Removed",
+      message: `${csvTeacher.name} (${csvTeacher.email}) has been removed from your school`,
+      data: {
+        teacherName: csvTeacher.name,
+        teacherEmail: csvTeacher.email,
+        subject: csvTeacher.subject,
+        removalDate: new Date()
+      }
+    });
 
     // ✅ ALSO delete from main Teacher if linked
     if (csvTeacher.mainUserId) {
