@@ -6,32 +6,37 @@ import Team from "../components/Team/Team";
 import PageLayout from "../components/Layout/PageLayout";
 
 const TeamPage = () => {
-  const canonical = "https://assessaai.com/team";
+  const canonical = "https://edutechexassessa.com/team";
 
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "WebPage",
     "url": canonical,
-    "name": "Team | Assessa AI",
-    "description": "Meet the Assessa AI team — founders and engineers building AI-driven assessments."
+    "name": "Team | EdutechEx AssessA",
+    "description": "Meet the EdutechEx AssessA team — founders and engineers building AI-driven assessments."
   };
 
   return (
     <PageLayout>
-    <>
-      <Helmet>
-        <title>Team | Assessa AI</title>
-        <meta name="description" content="Meet the Assessa AI team — founders and engineers building AI-driven assessments." />
-        <link rel="canonical" href={canonical} />
-        <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
-      </Helmet>
+      <>
+        <Helmet>
+          <title>Team | EdutechEx AssessA</title>
+          <meta
+            name="description"
+            content="Meet the EdutechEx AssessA team — founders and engineers building AI-driven assessments."
+          />
+          <link rel="canonical" href={canonical} />
+          <script type="application/ld+json">
+            {JSON.stringify(jsonLd)}
+          </script>
+        </Helmet>
 
-      <Navbar />
-      <main className="pt-20">
-        <Team />
-      </main>
-      <Footer />
-    </>
+        <Navbar />
+        <main className="pt-20">
+          <Team />
+        </main>
+        <Footer />
+      </>
     </PageLayout>
   );
 };

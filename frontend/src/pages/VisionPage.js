@@ -6,35 +6,37 @@ import Vision from "../components/Vision";
 import PageLayout from "../components/Layout/PageLayout";
 
 const VisionPage = () => {
-  const canonical = "https://assessaai.com/vision";
+  const canonical = "https://edutechexassessa.com/vision";
 
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "WebPage",
     "url": canonical,
-    "name": "Vision | Assessa AI",
-    "description": "Learn about Assessa AI’s vision — shaping the future of AI-powered assessments."
+    "name": "Vision | EdutechEx AssessA",
+    "description": "Learn about EdutechEx AssessA’s vision — shaping the future of AI-powered assessments."
   };
 
   return (
     <PageLayout>
-    <>
-      <Helmet>
-        <title>Vision | Assessa AI</title>
-        <meta
-          name="description"
-          content="Learn about Assessa AI’s vision — shaping the future of AI-powered assessments."
-        />
-        <link rel="canonical" href={canonical} />
-        <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>
-      </Helmet>
+      <>
+        <Helmet>
+          <title>Vision | EdutechEx AssessA</title>
+          <meta
+            name="description"
+            content="Learn about EdutechEx AssessA’s vision — shaping the future of AI-powered assessments."
+          />
+          <link rel="canonical" href={canonical} />
+          <script type="application/ld+json">
+            {JSON.stringify(jsonLd)}
+          </script>
+        </Helmet>
 
-      <Navbar />
-      <main className="pt-20">
-        <Vision />
-      </main>
-      <Footer />
-    </>
+        <Navbar />
+        <main className="pt-20">
+          <Vision />
+        </main>
+        <Footer />
+      </>
     </PageLayout>
   );
 };
