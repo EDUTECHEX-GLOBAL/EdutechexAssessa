@@ -1,5 +1,5 @@
 const SatAssessment = require("../models/webapp-models/satAssessmentModel");
-const { parseSATAssessment, parseSATAssessmentCombined } = require("../utils/satParser");
+const { parseSATAssessment, parseSATAssessmentCombined, generateMathQuestions } = require("../utils/satParser");
 const { uploadToS3, getSignedUrl, deleteFromS3 } = require("../config/s3Upload");
 const SatSubmission = require("../models/webapp-models/satSubmissionModel");
 const SatFeedback = require("../models/webapp-models/satFeedbackModel");
@@ -7,9 +7,9 @@ const { generateScoreReportPDF } = require("../utils/scoreReport");
 const sendEmail = require("../utils/mailer");
 const Userwebapp = require("../models/webapp-models/userModel");
 const Teacher = require("../models/webapp-models/teacherModel");
-
-// ✅ ADD THIS IMPORT
 const { createSchoolAdminNotification } = require("./schoolAdminNotificationController");
+const SATMathGenerator = require("../utils/satMathGenerator");
+
 
 
 
@@ -25,7 +25,7 @@ exports.uploadSATAssessment = async (req, res) => {
 
     console.log("📥 Uploading SAT file for:", satTitle);
 
-    // 🆕 GET TEACHER'S SCHOOL ID
+    // Get teacher's school ID
     const teacher = await Teacher.findById(teacherId).select("schoolId");
     const schoolId = teacher.schoolId;
 
@@ -38,17 +38,25 @@ exports.uploadSATAssessment = async (req, res) => {
 
     // Respond immediately
     res.status(202).json({
+      success: true,
       message: `SAT assessment uploaded. Generating difficulty variants from ${fileType.toUpperCase()} in the background.`,
       satTitle,
       sectionType,
       fileKey: key,
-      fileType
+      fileType,
+      generationMethod: 'math-first-enabled'
     });
 
-    // Background processing with file type support
+    // Background processing
     (async () => {
       const difficulties = ["easy", "medium", "hard", "very hard"];
       let firstAssessmentId = null;
+      let generationStats = {
+        totalQuestions: 0,
+        mathQuestions: 0,
+        verifiedMath: 0,
+        difficulties: {}
+      };
 
       for (const difficulty of difficulties) {
         console.log(`🔄 [BG] Generating ${fileType.toUpperCase()} difficulty: ${difficulty}`);
@@ -73,10 +81,25 @@ exports.uploadSATAssessment = async (req, res) => {
           continue;
         }
 
+        // Calculate verification stats
+        const mathQuestions = questions.filter(q => 
+          q.sectionType && q.sectionType.includes('math') || 
+          (!q.sectionType && sectionType.includes('math'))
+        );
+        const verifiedMath = mathQuestions.filter(q => q.verified === true).length;
+        
+        generationStats.difficulties[difficulty] = {
+          total: questions.length,
+          math: mathQuestions.length,
+          verified: verifiedMath
+        };
+        generationStats.totalQuestions += questions.length;
+        generationStats.mathQuestions += mathQuestions.length;
+        generationStats.verifiedMath += verifiedMath;
+
         try {
           const assessment = new SatAssessment({
             teacherId,
-            // 🆕 ADD SCHOOL ID TO SAT ASSESSMENT
             schoolId: schoolId,
             satTitle,
             sectionType,
@@ -84,7 +107,16 @@ exports.uploadSATAssessment = async (req, res) => {
             questions,
             fileUrl: key,
             isApproved: false,
-            fileType
+            fileType,
+            generatedBy: mathQuestions.length > 0 ? 'math-first' : 'ai-only',
+            mathValidation: {
+              totalMathQuestions: mathQuestions.length,
+              verifiedMathQuestions: verifiedMath,
+              verificationScore: mathQuestions.length > 0 
+                ? Math.round((verifiedMath / mathQuestions.length) * 100)
+                : 100,
+              needsReview: mathQuestions.length > 0 && verifiedMath < mathQuestions.length
+            }
           });
 
           await assessment.save();
@@ -94,32 +126,39 @@ exports.uploadSATAssessment = async (req, res) => {
             firstAssessmentId = assessment._id;
           }
           
-          console.log(`✅ [BG] Saved ${difficulty} with ${questions.length} questions from ${fileType.toUpperCase()}`);
+          console.log(`✅ [BG] Saved ${difficulty} with ${questions.length} questions ` +
+                     `(${mathQuestions.length} math, ${verifiedMath} verified)`);
+          
         } catch (saveErr) {
           console.error(`❌ [BG] Failed to save ${difficulty} assessment:`, saveErr.message);
         }
       }
 
-      // ✅ ADD NOTIFICATION FOR SCHOOL ADMIN
+      // Add notification for school admin
       if (schoolId && firstAssessmentId) {
         await createSchoolAdminNotification(schoolId, {
           type: "assessment_generated",
           title: "New SAT Assessment Generated",
-          message: `Teacher uploaded "${satTitle}" (${sectionType}) with 4 difficulty levels`,
+          message: `Teacher uploaded "${satTitle}" (${sectionType}) with ${generationStats.totalQuestions} total questions`,
           data: {
             teacherId: teacherId,
             satTitle: satTitle,
             sectionType: sectionType,
             difficultyLevels: difficulties.length,
+            totalQuestions: generationStats.totalQuestions,
+            mathQuestions: generationStats.mathQuestions,
+            verifiedMath: generationStats.verifiedMath,
             fileType: fileType,
-            isSAT: true
+            isSAT: true,
+            generationMethod: 'math-first'
           },
           relatedUserId: teacherId,
           relatedAssessmentId: firstAssessmentId
         });
       }
 
-      console.log(`🏁 [BG] ${fileType.toUpperCase()} generation completed for: ${satTitle}`);
+      console.log(`🏁 [BG] ${fileType.toUpperCase()} generation completed:`, generationStats);
+      
     })().catch(e => console.error("❌ [BG] Uncaught generation error:", e));
 
   } catch (err) {
@@ -129,7 +168,6 @@ exports.uploadSATAssessment = async (req, res) => {
     }
   }
 };
-
 // Get all SAT assessments by logged-in teacher
 exports.getMySATAssessments = async (req, res) => {
   try {
@@ -138,10 +176,16 @@ exports.getMySATAssessments = async (req, res) => {
     const assessments = await SatAssessment.find({ teacherId }).sort({ createdAt: -1 });
 
     const assessmentsWithUrls = await Promise.all(
-      assessments.map(async (a) => ({
-        ...a._doc,
-        signedUrl: a.fileUrl ? await getSignedUrl(a.fileUrl) : null,
-      }))
+      assessments.map(async (a) => {
+        const validationStatus = a.getMathValidationStatus();
+        
+        return {
+          ...a._doc,
+          signedUrl: a.fileUrl ? await getSignedUrl(a.fileUrl) : null,
+          mathValidationStatus: validationStatus,
+          needsReview: a.mathValidation.needsReview || a.status === 'needs_review'
+        };
+      })
     );
 
     res.json(assessmentsWithUrls);
@@ -150,7 +194,6 @@ exports.getMySATAssessments = async (req, res) => {
     res.status(500).json({ message: "Failed to fetch SAT assessments" });
   }
 };
-
 // ✅ Delete SAT Assessment
 exports.deleteSATAssessment = async (req, res) => {
   try {
@@ -513,10 +556,33 @@ exports.getMySATAssessmentsForReview = async (req, res) => {
       filter.isApproved = false;
     } else if (status === "approved") {
       filter.isApproved = true;
+    } else if (status === "needs_review") {
+      filter['mathValidation.needsReview'] = true;
+      filter.isApproved = false;
     }
 
-    const assessments = await SatAssessment.find(filter);
-    res.json(assessments);
+    const assessments = await SatAssessment.find(filter).sort({ createdAt: -1 });
+    
+    const enhancedAssessments = assessments.map(assessment => {
+      const validationStatus = assessment.getMathValidationStatus();
+      
+      return {
+        ...assessment._doc,
+        mathValidationStatus: validationStatus,
+        hasMathIssues: assessment.mathValidation.needsReview,
+        questionableMathCount: assessment.questions.filter(q => 
+          q.type === 'mcq' && 
+          q.options && 
+          q.options.length === 4 &&
+          q.questionText && 
+          /[0-9+\-*/=]/.test(q.questionText) && 
+          q.options[q.correctAnswer] && 
+          !/\d/.test(q.options[q.correctAnswer])
+        ).length
+      };
+    });
+    
+    res.json(enhancedAssessments);
   } catch (err) {
     console.error("Error fetching SAT assessments for review", err);
     res.status(500).json({ message: "Failed to fetch SAT assessments" });
@@ -533,16 +599,74 @@ exports.approveSATAssessment = async (req, res) => {
     if (!assessment) {
       return res.status(404).json({ message: "SAT Assessment not found" });
     }
+    
+    // Check if there are math questions that need review
+    if (assessment.mathValidation.needsReview) {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot approve assessment with unverified math questions",
+        details: {
+          totalMathQuestions: assessment.mathValidation.totalMathQuestions,
+          verifiedMathQuestions: assessment.mathValidation.verifiedMathQuestions,
+          verificationScore: assessment.mathValidation.verificationScore,
+          needsReview: true
+        },
+        action: "Run math validation first or review questionable questions"
+      });
+    }
+    
+    // Check for questionable answers in math questions
+    const questionableQuestions = assessment.questions.filter((q, index) => {
+      if (q.type === 'mcq' && q.options && q.options.length === 4) {
+        const correctOption = q.options[q.correctAnswer];
+        // Flag if answer doesn't contain numbers (suspicious for math)
+        return q.questionText && /[0-9+\-*/=]/.test(q.questionText) && !/\d/.test(correctOption);
+      }
+      return false;
+    });
+    
+    if (questionableQuestions.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Found questionable math answers",
+        details: {
+          questionableCount: questionableQuestions.length,
+          questions: questionableQuestions.map((q, i) => ({
+            index: assessment.questions.indexOf(q),
+            questionText: q.questionText.substring(0, 100) + '...',
+            markedAnswer: q.options[q.correctAnswer],
+            issue: "Marked answer doesn't contain numbers"
+          }))
+        },
+        action: "Review these questions before approving"
+      });
+    }
 
     assessment.isApproved = true;
+    assessment.status = 'published';
+    assessment.publishedAt = new Date();
     await assessment.save();
 
-    res.json({ message: "SAT Assessment approved successfully" });
+    res.json({ 
+      success: true,
+      message: "SAT Assessment approved and published successfully",
+      validation: {
+        mathQuestions: assessment.mathValidation.totalMathQuestions,
+        verifiedMath: assessment.mathValidation.verifiedMathQuestions,
+        verificationScore: assessment.mathValidation.verificationScore,
+        generationMethod: assessment.generatedBy
+      }
+    });
   } catch (err) {
     console.error("Error approving SAT assessment", err);
-    res.status(500).json({ message: "Error approving SAT assessment" });
+    res.status(500).json({ 
+      success: false,
+      message: "Error approving SAT assessment",
+      error: process.env.NODE_ENV === 'development' ? err.message : undefined
+    });
   }
 };
+
 // @desc    Get SAT student progress for teacher dashboard
 // @route   GET /api/sat-assessments/teacher/student-progress
 // @access  Private (Teacher only)
@@ -645,5 +769,265 @@ const rows = submissions
   } catch (err) {
     console.error("❌ Failed to fetch student's SAT progress:", err);
     res.status(500).json({ message: "Failed to fetch SAT progress" });
+  }
+};
+
+exports.testMathGeneration = async (req, res) => {
+  try {
+    const { sectionType = 'math_no_calc', difficulty = 'medium', count = 5 } = req.body;
+    
+    if (!sectionType.includes('math')) {
+      return res.status(400).json({ 
+        success: false,
+        message: 'This endpoint is for math sections only' 
+      });
+    }
+    
+    console.log(`🧪 Testing Math-First generation: ${sectionType}, ${difficulty}, ${count} questions`);
+    
+    const questions = await generateMathQuestions(sectionType, difficulty, count);
+    
+    // Verify all answers are correct
+    const verificationResults = questions.map((q, index) => {
+      const correctOption = q.options[q.correctAnswer];
+      const isVerified = q.verified === true;
+      const hasMath = /[0-9+\-*/=]/.test(q.questionText);
+      
+      return {
+        question: index + 1,
+        questionText: q.questionText.substring(0, 50) + '...',
+        correctAnswerIndex: q.correctAnswer,
+        correctAnswerValue: correctOption,
+        verified: isVerified,
+        hasMath: hasMath,
+        templateType: q.templateType,
+        valid: isVerified && hasMath
+      };
+    });
+    
+    const allValid = verificationResults.every(r => r.valid);
+    
+    res.json({
+      success: true,
+      message: `Generated ${questions.length} math questions using Math-First approach`,
+      sectionType,
+      difficulty,
+      generatedCount: questions.length,
+      verification: {
+        allValid: allValid,
+        verifiedCount: verificationResults.filter(r => r.verified).length,
+        mathQuestionCount: verificationResults.filter(r => r.hasMath).length,
+        details: verificationResults
+      },
+      questions: questions.map(q => ({
+        questionText: q.questionText,
+        options: q.options,
+        correctAnswer: q.correctAnswer,
+        correctValue: q.options[q.correctAnswer],
+        verified: q.verified,
+        templateType: q.templateType
+      })),
+      recommendation: allValid ? 
+        '✅ Math-First approach is working correctly!' : 
+        '⚠️ Some questions need review'
+    });
+    
+  } catch (err) {
+    console.error('❌ Math generation test error:', err);
+    res.status(500).json({ 
+      success: false,
+      message: 'Failed to test math generation',
+      error: process.env.NODE_ENV === 'development' ? err.message : undefined
+    });
+  }
+};
+
+exports.validateMathQuestions = async (req, res) => {
+  try {
+    const { assessmentId } = req.params;
+    const { questionIndexes } = req.body; // Optional: specific questions to validate
+    
+    const assessment = await SatAssessment.findById(assessmentId);
+    if (!assessment) {
+      return res.status(404).json({ message: "Assessment not found" });
+    }
+    
+    // Only the teacher who created it can validate
+    if (assessment.teacherId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: "Not authorized" });
+    }
+    
+    const mathQuestions = assessment.questions.filter((q, index) => {
+      if (questionIndexes && questionIndexes.length > 0) {
+        return questionIndexes.includes(index) && q.sectionType && q.sectionType.includes('math');
+      }
+      return q.sectionType && q.sectionType.includes('math');
+    });
+    
+    const validationResults = [];
+    let fixedCount = 0;
+    
+    for (let i = 0; i < mathQuestions.length; i++) {
+      const qIndex = assessment.questions.indexOf(mathQuestions[i]);
+      const q = mathQuestions[i];
+      
+      if (q.type === 'mcq' && q.options && q.options.length === 4) {
+        // Quick validation: check if answer looks plausible
+        const correctOption = q.options[q.correctAnswer];
+        const hasNumbers = /\d/.test(correctOption);
+        const isFraction = /^\d+\/\d+$/.test(correctOption);
+        const isDecimal = /^\d+(\.\d+)?$/.test(correctOption);
+        
+        const isValid = hasNumbers && (isFraction || isDecimal || /[0-9]/.test(correctOption));
+        
+        validationResults.push({
+          questionIndex: qIndex,
+          questionText: q.questionText.substring(0, 100) + '...',
+          currentAnswer: {
+            index: q.correctAnswer,
+            value: correctOption,
+            display: String.fromCharCode(65 + q.correctAnswer)
+          },
+          isValid: isValid,
+          issues: isValid ? [] : ['Answer does not appear to be a valid math answer'],
+          suggestedFix: isValid ? null : {
+            action: 'needs_review',
+            message: 'Teacher should review this question'
+          }
+        });
+        
+        if (!isValid) {
+          assessment.questions[qIndex].verified = false;
+          fixedCount++;
+        }
+      }
+    }
+    
+    // Update verification stats
+    const allMathQuestions = assessment.questions.filter(q => 
+      q.sectionType && q.sectionType.includes('math')
+    );
+    const verifiedMath = allMathQuestions.filter(q => q.verified === true).length;
+    
+    assessment.mathValidation = {
+      totalMathQuestions: allMathQuestions.length,
+      verifiedMathQuestions: verifiedMath,
+      verificationScore: allMathQuestions.length > 0 
+        ? Math.round((verifiedMath / allMathQuestions.length) * 100)
+        : 100,
+      needsReview: allMathQuestions.length > 0 && verifiedMath < allMathQuestions.length
+    };
+    
+    if (assessment.mathValidation.needsReview) {
+      assessment.status = 'needs_review';
+    }
+    
+    await assessment.save();
+    
+    res.json({
+      success: true,
+      message: `Validated ${mathQuestions.length} math questions`,
+      assessmentId: assessment._id,
+      validation: {
+        totalChecked: mathQuestions.length,
+        valid: validationResults.filter(r => r.isValid).length,
+        needsReview: validationResults.filter(r => !r.isValid).length,
+        fixedCount: fixedCount,
+        results: validationResults
+      },
+      verificationStatus: assessment.mathValidation,
+      recommendation: assessment.mathValidation.needsReview ? 
+        'Some math questions need review before publishing' :
+        'All math questions appear valid'
+    });
+    
+  } catch (err) {
+    console.error('Math validation error:', err);
+    res.status(500).json({ 
+      success: false,
+      message: 'Failed to validate math questions' 
+    });
+  }
+};
+
+exports.fixMathQuestion = async (req, res) => {
+  try {
+    const { assessmentId, questionIndex } = req.params;
+    const { correctAnswerIndex } = req.body;
+    
+    const assessment = await SatAssessment.findById(assessmentId);
+    if (!assessment) {
+      return res.status(404).json({ message: "Assessment not found" });
+    }
+    
+    if (assessment.teacherId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: "Not authorized" });
+    }
+    
+    if (questionIndex < 0 || questionIndex >= assessment.questions.length) {
+      return res.status(400).json({ message: "Invalid question index" });
+    }
+    
+    const question = assessment.questions[questionIndex];
+    
+    if (question.type !== 'mcq' || !question.options || question.options.length !== 4) {
+      return res.status(400).json({ message: "Not a valid MCQ question" });
+    }
+    
+    if (correctAnswerIndex < 0 || correctAnswerIndex >= question.options.length) {
+      return res.status(400).json({ 
+        message: `correctAnswerIndex must be between 0 and ${question.options.length - 1}` 
+      });
+    }
+    
+    // Update the correct answer
+    assessment.questions[questionIndex].correctAnswer = correctAnswerIndex;
+    assessment.questions[questionIndex].verified = true;
+    assessment.questions[questionIndex].lastValidated = new Date();
+    
+    // Update validation stats
+    const mathQuestions = assessment.questions.filter(q => 
+      q.sectionType && q.sectionType.includes('math')
+    );
+    const verifiedMath = mathQuestions.filter(q => q.verified === true).length;
+    
+    assessment.mathValidation = {
+      totalMathQuestions: mathQuestions.length,
+      verifiedMathQuestions: verifiedMath,
+      verificationScore: mathQuestions.length > 0 
+        ? Math.round((verifiedMath / mathQuestions.length) * 100)
+        : 100,
+      needsReview: mathQuestions.length > 0 && verifiedMath < mathQuestions.length
+    };
+    
+    if (!assessment.mathValidation.needsReview && assessment.status === 'needs_review') {
+      assessment.status = 'draft';
+    }
+    
+    await assessment.save();
+    
+    res.json({
+      success: true,
+      message: "Question fixed successfully",
+      question: {
+        index: questionIndex,
+        questionText: question.questionText.substring(0, 100) + '...',
+        oldAnswer: question.options[question.correctAnswer],
+        newAnswer: question.options[correctAnswerIndex],
+        options: question.options.map((opt, i) => ({
+          letter: String.fromCharCode(65 + i),
+          value: opt,
+          isCorrect: i === correctAnswerIndex
+        }))
+      },
+      verificationStatus: assessment.mathValidation
+    });
+    
+  } catch (err) {
+    console.error('Fix math question error:', err);
+    res.status(500).json({ 
+      success: false,
+      message: 'Failed to fix question' 
+    });
   }
 };

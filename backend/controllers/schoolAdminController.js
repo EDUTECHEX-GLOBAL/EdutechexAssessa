@@ -276,12 +276,13 @@ const updateSchoolAdminPassword = asyncHandler(async (req, res) => {
 });
 
 // GET /api/school-admin/dashboard/stats
+// GET /api/school-admin/dashboard/stats
 const getDashboardStats = asyncHandler(async (req, res) => {
   try {
     const schoolAdminId = req.user._id;
     
     // Get school admin with schoolId
-    const schoolAdmin = await SchoolAdmin.findById(schoolAdminId).select("schoolName schoolId totalStudents totalTeachers");
+    const schoolAdmin = await SchoolAdmin.findById(schoolAdminId).select("schoolName schoolId");
     
     if (!schoolAdmin) {
       return res.status(404).json({ 
@@ -290,32 +291,82 @@ const getDashboardStats = asyncHandler(async (req, res) => {
       });
     }
 
-    // Import CSV models
+    // Import models
     const SchoolStudentCSV = require("../models/webapp-models/schoolStudentCSVModel");
     const SchoolTeacherCSV = require("../models/webapp-models/schoolTeacherCSVModel");
-    
-    // Count CSV-uploaded students
-    const studentStats = await SchoolStudentCSV.aggregate([
-      { $match: { schoolAdmin: schoolAdminId } },
-      { 
-        $group: {
-          _id: "$status",
-          count: { $sum: 1 }
+    const AssessmentSubmission = require("../models/webapp-models/assessmentSubmissionModel");
+    const SatSubmission = require("../models/webapp-models/satSubmissionModel");
+    const Teacher = require("../models/webapp-models/teacherModel");
+
+    // Run all queries in parallel for better performance
+    const [
+      studentStats,
+      teacherStats,
+      standardAssessments,
+      satAssessments,
+      standardSubmissions,
+      satSubmissions,
+      schoolTeachers,
+      allTeachers
+    ] = await Promise.all([
+      // Student counts from CSV
+      SchoolStudentCSV.aggregate([
+        { $match: { schoolAdmin: schoolAdminId } },
+        { 
+          $group: {
+            _id: "$status",
+            count: { $sum: 1 }
+          }
         }
-      }
-    ]);
-    
-    // Count CSV-uploaded teachers
-    const teacherStats = await SchoolTeacherCSV.aggregate([
-      { $match: { schoolAdmin: schoolAdminId } },
-      { 
-        $group: {
-          _id: "$status",
-          count: { $sum: 1 }
+      ]),
+      
+      // Teacher counts from CSV
+      SchoolTeacherCSV.aggregate([
+        { $match: { schoolAdmin: schoolAdminId } },
+        { 
+          $group: {
+            _id: "$status",
+            count: { $sum: 1 }
+          }
         }
-      }
+      ]),
+      
+      // Standard assessments count (using teacher-based approach)
+      AssessmentUpload.countDocuments({ 
+        schoolId: schoolAdmin.schoolId,
+        createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } // Last 30 days
+      }),
+      
+      // SAT assessments count
+      SatAssessment.countDocuments({ 
+        schoolId: schoolAdmin.schoolId,
+        createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) }
+      }),
+      
+      // Standard submissions count
+      AssessmentSubmission.countDocuments({ 
+        schoolId: schoolAdmin.schoolId,
+        createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) }
+      }),
+      
+      // SAT submissions count
+      SatSubmission.countDocuments({ 
+        schoolId: schoolAdmin.schoolId,
+        createdAt: { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) }
+      }),
+      
+      // Active teachers in school (from Teacher model)
+      Teacher.countDocuments({ 
+        schoolId: schoolAdmin.schoolId,
+        status: "approved"
+      }),
+      
+      // All teachers in school
+      Teacher.countDocuments({ 
+        schoolId: schoolAdmin.schoolId 
+      })
     ]);
-    
+
     // Helper function to transform stats
     const transformStats = (statsArray) => {
       const result = {
@@ -339,67 +390,120 @@ const getDashboardStats = asyncHandler(async (req, res) => {
     const studentCSVStats = transformStats(studentStats);
     const teacherCSVStats = transformStats(teacherStats);
 
-    // Calculate active counts
+    // Calculate real numbers
     const activeStudents = studentCSVStats.active || 0;
     const inactiveStudents = studentCSVStats.inactive || 0;
-    const activeTeachers = teacherCSVStats.active || 0;
-    const inactiveTeachers = teacherCSVStats.inactive || 0;
+    const activeTeachers = schoolTeachers || 0; // Use Teacher model count
+    const inactiveTeachers = (allTeachers - schoolTeachers) || 0; // Calculate inactive
+    
+    // Assessment counts
+    const totalStandardAssessments = standardAssessments || 0;
+    const totalSATAssessments = satAssessments || 0;
+    const totalGeneratedAssessments = totalStandardAssessments + totalSATAssessments;
+    
+    // Student attempts counts
+    const standardAttempts = standardSubmissions || 0;
+    const satAttempts = satSubmissions || 0;
+    const totalStudentAttempts = standardAttempts + satAttempts;
 
-    // Get assessment counts using schoolId
-    const [totalStandard, totalSAT, recentStandard, recentSAT] = await Promise.all([
-      AssessmentUpload.countDocuments({ schoolId: schoolAdmin.schoolId }),
-      SatAssessment.countDocuments({ schoolId: schoolAdmin.schoolId }),
+    // Get recent data (last 7 days)
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    
+    const [recentStandard, recentSAT, recentStandardAttempts, recentSATAttempts] = await Promise.all([
       AssessmentUpload.countDocuments({ 
         schoolId: schoolAdmin.schoolId,
-        createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
+        createdAt: { $gte: sevenDaysAgo }
       }),
       SatAssessment.countDocuments({ 
         schoolId: schoolAdmin.schoolId,
-        createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
+        createdAt: { $gte: sevenDaysAgo }
+      }),
+      AssessmentSubmission.countDocuments({ 
+        schoolId: schoolAdmin.schoolId,
+        createdAt: { $gte: sevenDaysAgo }
+      }),
+      SatSubmission.countDocuments({ 
+        schoolId: schoolAdmin.schoolId,
+        createdAt: { $gte: sevenDaysAgo }
       })
     ]);
 
-    // Calculate totals
-    const totalUploads = totalStandard + totalSAT;
     const recentUploads = recentStandard + recentSAT;
-    const studentAttemptsTotal = 0;
+    const recentAttempts = recentStandardAttempts + recentSATAttempts;
 
-    // Calculate engagement rate
+    // Calculate engagement rate based on active users vs total users
     const totalCSVUsers = studentCSVStats.total + teacherCSVStats.total;
     const activeCSVUsers = activeStudents + activeTeachers;
-    const engagementRate = totalCSVUsers > 0 ? Math.round((activeCSVUsers / totalCSVUsers) * 100) : 0;
+    const engagementRate = totalCSVUsers > 0 
+      ? Math.round((activeCSVUsers / totalCSVUsers) * 100) 
+      : 0;
 
-    // Placeholder data
-    const averageScore = 0;
+    // Calculate average score from recent attempts
+    let averageScore = 0;
+    if (totalStudentAttempts > 0) {
+      // Get average percentage from submissions
+      const [standardScores, satScores] = await Promise.all([
+        AssessmentSubmission.aggregate([
+          { 
+            $match: { 
+              schoolId: schoolAdmin.schoolId,
+              createdAt: { $gte: sevenDaysAgo },
+              percentage: { $exists: true, $ne: null }
+            }
+          },
+          { $group: { _id: null, avgScore: { $avg: "$percentage" } } }
+        ]),
+        SatSubmission.aggregate([
+          { 
+            $match: { 
+              schoolId: schoolAdmin.schoolId,
+              createdAt: { $gte: sevenDaysAgo },
+              percentage: { $exists: true, $ne: null }
+            }
+          },
+          { $group: { _id: null, avgScore: { $avg: "$percentage" } } }
+        ])
+      ]);
+      
+      const standardAvg = standardScores[0]?.avgScore || 0;
+      const satAvg = satScores[0]?.avgScore || 0;
+      const totalAvgScore = (standardAvg + satAvg) / 2;
+      
+      averageScore = parseFloat(totalAvgScore.toFixed(2));
+    }
 
+    // Send response in the format your frontend expects
     res.json({
       success: true,
       stats: {
         generatedAssessments: {
-          total: totalUploads || 0,
-          recent: recentUploads || 0,
+          total: totalGeneratedAssessments,
+          recent: recentUploads,
           activeTeachers: activeTeachers,
           inactiveTeachers: inactiveTeachers
         },
         studentAttempts: {
-          total: studentAttemptsTotal,
+          total: totalStudentAttempts,
           activeStudents: activeStudents,
-          inactiveStudents: inactiveStudents
+          inactiveStudents: inactiveStudents,
+          recentAttempts: recentAttempts
         },
         analytics: {
           engagementRate: engagementRate,
-          totalAssessments: totalUploads || 0,
+          totalAssessments: totalGeneratedAssessments,
           averageScore: averageScore
         },
         students: {
           total: studentCSVStats.total || 0,
           active: activeStudents,
-          pending: studentCSVStats.pending || 0
+          pending: studentCSVStats.pending || 0,
+          inactive: inactiveStudents
         },
         teachers: {
           total: teacherCSVStats.total || 0,
           active: activeTeachers,
-          pending: teacherCSVStats.pending || 0
+          pending: teacherCSVStats.pending || 0,
+          inactive: inactiveTeachers
         },
         schoolInfo: {
           name: schoolAdmin?.schoolName || "Your School",
@@ -418,7 +522,6 @@ const getDashboardStats = asyncHandler(async (req, res) => {
     });
   }
 });
-
 module.exports = {
   registerSchoolAdmin,
   authSchoolAdmin,
